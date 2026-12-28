@@ -28,9 +28,8 @@ impl AiEngine {
                 && base.username().is_empty()
                 && base.password().is_none()
                 && base.query().is_none()
-                && base.fragment().is_none()
-                && base.path() == "/",
-            "SYNAPSE_AI_URL must be an HTTP or HTTPS origin, such as http://127.0.0.1:8000"
+                && base.fragment().is_none(),
+            "AI service URL must be an HTTP or HTTPS base URL, such as http://127.0.0.1:8000"
         );
         Ok(Self {
             client: Client::builder()
@@ -44,12 +43,16 @@ impl AiEngine {
         })
     }
 
-    pub async fn healthy(&self) -> bool {
+    fn endpoint(&self, path: &str) -> Url {
         let mut url = self.base.clone();
-        url.set_path("/health");
+        url.set_path(&format!("{}{path}", self.base.path().trim_end_matches('/')));
+        url
+    }
+
+    pub async fn healthy(&self) -> bool {
         if let Ok(response) = self
             .client
-            .get(url)
+            .get(self.endpoint("/health"))
             .timeout(Duration::from_secs(2))
             .send()
             .await
@@ -69,11 +72,9 @@ impl AiEngine {
                 "The AI engine is busy. Try again shortly.",
             )
         })?;
-        let mut url = self.base.clone();
-        url.set_path(path);
         let response = self
             .client
-            .post(url)
+            .post(self.endpoint(path))
             .json(body)
             .send()
             .await

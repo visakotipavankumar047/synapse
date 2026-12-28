@@ -493,7 +493,7 @@ OPENAI_API_KEY=your-key-here
 
 ### One Vercel deployment
 
-Import the GitHub repository into one Vercel project and keep its **Root Directory** at the repository root. [vercel.json](vercel.json) builds Next.js, the Rust Docker image, and the Python Docker image together. All public requests go to Next.js. The browser uses the same site's `/api/*` routes. Vercel service bindings supply `SYNAPSE_API_URL` to Next.js and `SYNAPSE_AI_URL` to Rust at runtime.
+Import the GitHub repository into one Vercel project and keep its **Root Directory** at the repository root. [vercel.json](vercel.json) builds Next.js, the Rust Docker image, and the Python Docker image together. All public requests go to Next.js. The browser uses the same site's `/api/*` routes. Vercel service bindings supply `SYNAPSE_API_SERVICE_URL` to Next.js and `SYNAPSE_AI_SERVICE_URL` to Rust at runtime.
 
 For an assignment demo, set these variables in Vercel before deploying:
 

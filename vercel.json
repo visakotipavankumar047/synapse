@@ -6,7 +6,7 @@
       "framework": "nextjs",
       "devCommand": "npm run dev:web",
       "bindings": [
-        { "type": "service", "service": "api", "format": "url", "env": "SYNAPSE_API_URL" }
+        { "type": "service", "service": "api", "format": "url", "env": "SYNAPSE_API_SERVICE_URL" }
       ]
     },
     "api": {
@@ -15,7 +15,7 @@
       "entrypoint": "crates/api/Dockerfile",
       "command": ["sh", "-c", "export DATABASE_PATH=\"${DATABASE_PATH:-/tmp/synapse.db}\" SYNAPSE_API_BIND=\"0.0.0.0:${PORT:-80}\"; exec synapse-api"],
       "bindings": [
-        { "type": "service", "service": "ai", "format": "url", "env": "SYNAPSE_AI_URL" }
+        { "type": "service", "service": "ai", "format": "url", "env": "SYNAPSE_AI_SERVICE_URL" }
       ]
     },
     "ai": {

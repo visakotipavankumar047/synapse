@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
-import { apiOrigin } from "@/lib/api-origin";
+import { apiEndpoint, apiOrigin } from "@/lib/api-origin";
 
 const ALLOWED_ROOTS = new Set(["sessions", "projects", "decisions", "analytics", "usage", "sync", "search", "ai"]);
 
 async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
-  if (!path.length || !ALLOWED_ROOTS.has(path[0])) {
+  if (!ALLOWED_ROOTS.has(path[0]) || path.some((segment) => segment === "." || segment === "..")) {
     return Response.json({ error: "not_found", message: "Unknown API endpoint." }, { status: 404 });
   }
 
@@ -32,7 +32,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   }
 
   try {
-    const target = new URL(`/${path.map(encodeURIComponent).join("/")}`, baseUrl);
+    const target = apiEndpoint(baseUrl, path.map(encodeURIComponent).join("/"));
     target.search = request.nextUrl.search;
     const upstream = await fetch(target, init);
     const body = await upstream.text();

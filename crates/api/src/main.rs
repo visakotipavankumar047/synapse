@@ -22,7 +22,9 @@ async fn main() {
     let database_path = env::var_os("DATABASE_PATH").unwrap_or_else(|| "data/synapse.db".into());
     let repository = Repository::open(Path::new(&database_path))
         .expect("failed to initialize the SQLite database");
-    let ai_url = env::var("SYNAPSE_AI_URL").unwrap_or_else(|_| "http://127.0.0.1:8000".into());
+    let ai_url = env::var("SYNAPSE_AI_SERVICE_URL")
+        .or_else(|_| env::var("SYNAPSE_AI_URL"))
+        .unwrap_or_else(|_| "http://127.0.0.1:8000".into());
     let ai = AiEngine::new(&ai_url).expect("failed to configure the AI engine");
     let state = AppState::new(repository, ai);
     let sync_state = state.clone();
