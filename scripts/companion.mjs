@@ -44,7 +44,8 @@ export async function startCompanion(apiUrl, pairingFile) {
     const url = new URL(target, loopback);
     if (url.pathname === "/approve") {
       response.setHeader("Cache-Control", "no-store");
-      response.setHeader("Referrer-Policy", "no-referrer");
+      // Preserve the local form's Origin while omitting the referrer on the return to Vercel.
+      response.setHeader("Referrer-Policy", "same-origin");
       response.setHeader("X-Frame-Options", "DENY");
       response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://synapse-alpha-seven.vercel.app");
       if (incoming.method === "GET") {
