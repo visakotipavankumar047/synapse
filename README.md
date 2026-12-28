@@ -500,7 +500,7 @@ For an assignment demo, set these variables in Vercel before deploying:
 | Variable | Value |
 | --- | --- |
 | `PORT` | `8080` |
-| `DATABASE_PATH` | `/tmp/synapse.db` |
+| `DATABASE_PATH` | Optional override. Defaults to `/tmp/synapse.db` on Vercel. |
 | `OPENAI_API_KEY` | Add your key as a sensitive variable to enable AI extraction and search |
 
 Vercel container storage is temporary and each Rust instance has its own SQLite file. Use the Vercel deployment with disposable demo data. For durable data on Vercel, the Rust storage layer needs an external database. Use Deployment Protection before importing private transcripts or enabling AI calls on a shared deployment. After deploying, check `/api/health` on the project's domain for `{"api":true,"ai":true}`.
