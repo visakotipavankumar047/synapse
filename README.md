@@ -29,6 +29,7 @@ Synapse is a local-first dashboard that collects your coding-agent sessions (**C
 - [Database Tables (SQLite)](#database-tables-sqlite)
 - [HTTP API Reference (Rust `:8080` & Web `/api/*`)](#http-api-reference)
 - [Python AI Engine Routes (`:8000`)](#python-ai-engine-routes-8000)
+- [Architecture Q&A (Why This Stack?)](#architecture-qa-why-this-stack)
 - [Glossary (Non-Coder Friendly)](#glossary-non-coder-friendly)
 - [How to Run It](#how-to-run-it)
 - [Troubleshooting](#troubleshooting)
@@ -394,6 +395,46 @@ flowchart TD
 | `OPENAI_EMBEDDING_MODEL` | No | `text-embedding-3-small` | Model used for embeddings & semantic search |
 | `SYNAPSE_AI_BUDGET_USD` | No | *(unlimited)* | Max estimated USD allowed per OpenAI request |
 | `SYNAPSE_MCP_TOKEN` | Only for `mcp_server.py --http` | *(none)* | Bearer token required to call the MCP HTTP server |
+
+---
+
+## Architecture Q&A (Why This Stack?)
+
+These are the real engineering trade-offs behind Synapse — why this split exists, what was intentionally *not* added yet, and how each piece scales when usage grows.
+
+### Q: Why not build the entire backend in FastAPI (Python)?
+**A:** FastAPI is great for AI orchestration, embeddings, and evaluation, so Python *owns* that layer. Putting the entire backend in Python would give up the main strengths we need in the hot path:
+- **Safe, fast local ingestion** — scanning hundreds of multi-megabyte JSONL transcripts, parsing lines, bounding sizes, and spawning CLI subprocesses with strict timeouts is faster, more memory-predictable, and easier to keep bug-free in Rust.
+- **Single-writer storage safety** — Rust's type system and ownership rules (`Arc<Mutex<Repository>>` + `spawn_blocking` + SQLite WAL) prevent accidental concurrent write bugs and keep the HTTP event loop non-blocking without GIL contention.
+- **Clear failure isolation** — If the Python AI service is down, busy, or missing an API key, the Rust API still serves sessions, projects, analytics, local sync, and quota limits without crashing.
+
+### Q: Why not build the entire backend in TypeScript (Next.js API routes / Node.js)?
+**A:** TypeScript is ideal for the UI and thin server-side proxy (`/api/*`), so Next.js owns presentation and browser security. It is a weaker fit for the core engine here:
+- **Predictable memory & CPU** — parsing large log files, deduplicating sessions, and running background syncs on Node's single-threaded event loop risks blocking UI requests and spiking garbage-collection pauses.
+- **Compile-time data guarantees** — Rust catches missing enum variants (`Source`), invalid states, and error-handling gaps at compile time rather than in production.
+- **Reusable core library** — `synapse-core`, `synapse-ingestion`, and `synapse-storage` are shared by both `synapse-api` and `synapse-cli` with zero duplication and a tiny standalone binary footprint.
+
+### Q: Why local SQLite (`rusqlite`) instead of Postgres or a cloud database?
+**A:** For a local-first tool where one developer's machine is the source of truth, a separate database server is pure operational tax:
+- **Zero setup** — `npm run dev` creates `data/synapse.db` automatically with WAL mode and foreign keys enabled. No Docker Postgres container, no connection pools, no credentials to leak.
+- **Fast enough by a wide margin** — SQLite easily handles tens of thousands of local sessions, JSON queries (`json_each`, `json_array_length`), and sub-millisecond reads on local disk.
+- **Atomic & portable** — Transactions (`TransactionBehavior::Immediate`) protect imports and `model_usage` snapshots from partial writes, and the entire database is one file you can back up or inspect directly.
+- **Clean upgrade path** — All SQL lives behind `crates/storage`. Moving to a hosted DB (Postgres, Cloudflare D1) for a multi-user team only swaps out that crate without touching ingestion, AI, or UI.
+
+### Q: Why not run a heavy local vector database on day 1?
+**A:** Running Qdrant, Milvus, or Chroma locally adds another daemon, memory overhead, and index-sync bugs before you actually have the data volume that needs approximate nearest-neighbor (ANN) indexing:
+- **Exact math beats premature infra** — For searching recent candidate sessions (up to 40–100 documents per query), exact cosine similarity + BM25-style keyword scoring blended with Reciprocal Rank Fusion (RRF) gives accurate hybrid results in milliseconds with zero extra infrastructure.
+- **Storage ownership stays simple** — The Python AI engine is stateless: `/index` chunks and embeds documents and returns vectors to the caller instead of secretly owning a second database that can drift out of sync with SQLite.
+- **Easy migration when scale demands it** — Once a workspace crosses tens of thousands of chunks, plug in `sqlite-vec`, `pgvector`, or Cloudflare Vectorize behind the same `/index` and `/search` contract.
+
+### Q: Why OpenAI API instead of a local LLM?
+**A:** A Founding Engineer optimizes for shipping reliable product value fast without burning hardware budget or weeks on model ops:
+- **Structured output reliability** — Extraction requires strict schema adherence (decisions, rationale, alternatives, and exact evidence message IDs). OpenAI's structured output (`responses.parse`) meets that bar out of the box across laptops that don't have a 24 GB+ GPU.
+- **Low, bounded cost** — Every call goes through automatic secret redaction, `store=False`, and an explicit per-request budget cap (`SYNAPSE_AI_BUDGET_USD`), so costs stay predictable and transcripts aren't retained.
+- **Swappable provider boundary** — All outbound LLM calls live in one file (`services/ai-engine/connectors.py`). Switching to a local model (Ollama/vLLM) or another vendor later only changes that connector, while keeping the Rust API, SQLite schema, and UI completely untouched.
+
+### Summary: What This Demonstrates
+Each choice follows one rule: **use the right tool where it actually pays off, and avoid infrastructure you haven't earned yet.** Rust protects data integrity and local I/O, Python delivers fast AI iteration with strict safety/cost guards, TypeScript powers a clean UI, SQLite removes database ops on day 1, and clean contracts make every layer replaceable when scale requires it.
 
 ---
 
