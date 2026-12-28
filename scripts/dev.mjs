@@ -150,14 +150,17 @@ try {
   while (apiPort === aiPort) apiPort = await availablePort(0);
   const aiUrl = `http://${host}:${aiPort}`;
   const apiUrl = `http://${host}:${apiPort}`;
+  const databasePath = process.env.DATABASE_PATH || join(root, "data", "synapse.db");
   console.log(`[synapse] AI engine: ${aiUrl}`);
   console.log(`[synapse] Rust API:  ${apiUrl}`);
+  console.log(`[synapse] SQLite:    ${databasePath}`);
 
   start("AI engine", python, [
     "-m", "uvicorn", "main:app", "--host", host, "--port", String(aiPort), "--reload",
     "--timeout-graceful-shutdown", "4",
-  ], ai, { PYTHONDONTWRITEBYTECODE: "1" });
+  ], ai, { PYTHONDONTWRITEBYTECODE: "1", SYNAPSE_API_URL: apiUrl });
   start("Rust API", "cargo", ["run", "--locked", "-p", "synapse-api"], root, {
+    DATABASE_PATH: databasePath,
     SYNAPSE_API_BIND: `${host}:${apiPort}`,
     SYNAPSE_AI_URL: aiUrl,
   });
