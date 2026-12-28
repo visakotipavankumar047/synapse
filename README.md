@@ -27,7 +27,9 @@ Synapse is a local-first dashboard that collects your coding-agent sessions (**C
 - [Every Python File & Function](#every-python-file--function)
 - [Every Web API & Dashboard File](#every-web-api--dashboard-file)
 - [Database Tables (SQLite)](#database-tables-sqlite)
-- [HTTP API Reference](#http-api-reference)
+- [HTTP API Reference (Rust `:8080` & Web `/api/*`)](#http-api-reference)
+- [Python AI Engine Routes (`:8000`)](#python-ai-engine-routes-8000)
+- [Glossary (Non-Coder Friendly)](#glossary-non-coder-friendly)
 - [How to Run It](#how-to-run-it)
 - [Troubleshooting](#troubleshooting)
 
@@ -340,6 +342,76 @@ All routes are served by `synapse-api` (`:8080`) and proxied by Next.js under `/
 | `POST /sync` | Trigger non-blocking background sync (`202 Accepted`) |
 | `POST /search` | Search sessions (`keyword`, `semantic`, or `hybrid`) |
 | `POST /ai/{operation}` | Direct proxy to Python AI (`extraction`, `embeddings`, `index`, `search`, `evaluation`) |
+
+---
+
+## Python AI Engine Routes (`:8000`)
+
+The Python service (`services/ai-engine/main.py`) runs on port `8000`. In normal use you don't call it directly — the Rust API (`:8080`) calls it for you, enforces size/concurrency limits (max 4 concurrent calls, 8 MB response cap), and saves results in SQLite.
+
+### How the AI Engine Works (Step by Step)
+
+```mermaid
+flowchart TD
+    In["Incoming text or chat messages"] --> Redact["1. Secret Redaction (masks keys & passwords)"]
+    Redact --> Route{"2. Which route?"}
+    Route -->|/extraction| Budget1["Check USD budget"] --> OAI1["OpenAI extracts summary + decisions"] --> Verify["Verify every decision cites a real message"]
+    Route -->|/embeddings| Budget2["Check USD budget"] --> OAI2["OpenAI turns text into number lists (vectors)"]
+    Route -->|/index| Chunk["Split long text into 1,500-char chunks"] --> OAI2
+    Route -->|/search| Mode{"Mode?"}
+    Mode -->|keyword| BM25["Score by exact word matches"]
+    Mode -->|semantic| Cos["Compare meaning using cosine similarity"]
+    Mode -->|hybrid| RRF["Blend keyword + semantic ranks (RRF)"]
+    Route -->|/evaluation| Metrics["Compute precision@k, recall@k, hit rate, MRR"]
+```
+
+### Every Python Route Explained
+
+| Method & Path | What it takes (input) | What it does in plain English | What it returns (output) | Works without `OPENAI_API_KEY`? |
+|---|---|---|---|---|
+| `GET /health` | Nothing | Tells Rust/Docker whether the Python service is alive | `{ "service": "synapse-ai-engine", "status": "running" }` | Yes |
+| `POST /extraction` | `session_id` + list of `messages` (max 100 messages, 32,000 chars total) | Hides secrets, asks OpenAI to summarize the session and pull out up to **8 engineering decisions** (each with rationale, alternatives, and proof message IDs) | `ExtractionResult` (`session_id`, `model`, `summary`, `decisions[]`) | No (`503`) |
+| `POST /embeddings` | `texts` (1 to 32 short strings, max 1,600 chars each) | Turns text into lists of numbers ("embeddings") that represent **meaning**, so similar ideas have close numbers | `EmbeddingResult` (one vector per input text, in the same order) | No (`503`) |
+| `POST /index` | `documents` (1 to 5 items, max 8,000 chars each) | Cuts long docs into overlapping **1,500-character chunks** (max 40 chunks total), hides secrets, and embeds each chunk so the caller can store them | `IndexResult` (chunked documents with their embedding vectors) | No (`503`) |
+| `POST /search` | `query` + up to 40 `documents` + `mode` (`keyword`, `semantic`, or `hybrid`) + `limit` (1–20) | Finds the best matching documents: exact words (`keyword`), meaning (`semantic`), or a blend of both (`hybrid` via Reciprocal Rank Fusion) | `SearchResult` (ranked `hits[]` with `score` and `embedding_model`) | `keyword`: Yes · `semantic`/`hybrid`: No (`503`) |
+| `POST /evaluation` | `cases[]` (expected IDs vs ranked IDs) + `k` | Grades how good your search ranking is (no AI call, pure math) | `precision_at_k`, `recall_at_k`, `hit_rate_at_k`, `mrr_at_k` | Yes |
+
+### Safety & Cost Protections Built Into the AI Engine
+
+- **Automatic secret masking (`redact`)** — Before anything is sent to OpenAI, regex rules replace private keys, `Bearer` tokens, OpenAI keys (`sk-...`), GitHub tokens (`ghp_...`), AWS keys (`AKIA...`), and `password=` / `secret=` values with `[REDACTED]`.
+- **Per-request budget guard (`SYNAPSE_AI_BUDGET_USD`)** — Estimates cost before calling OpenAI; if it's over your cap, it stops immediately with HTTP `429`.
+- **No OpenAI retention (`store=False`)** — Extraction calls explicitly tell OpenAI not to store transcripts.
+- **Proof check** — Any extracted decision that doesn't cite a real message ID from the transcript is rejected with HTTP `502`.
+- **Strict input contracts** — Pydantic models reject unknown fields, duplicate IDs, oversized payloads (`422`).
+- **Clear error codes** — `422` invalid input · `429` budget or rate limit reached · `502` bad OpenAI response · `503` missing `OPENAI_API_KEY` · `504` OpenAI timeout.
+
+### AI Engine Environment Variables (`services/ai-engine/.env`)
+
+| Variable | Required? | Default | What it controls |
+|---|---|---|---|
+| `OPENAI_API_KEY` | For AI routes | *(none)* | Enables `/extraction`, `/embeddings`, `/index`, and semantic/hybrid `/search` |
+| `OPENAI_GENERATION_MODEL` | No | `gpt-6.1-terra` | Model used for `/extraction` |
+| `OPENAI_EMBEDDING_MODEL` | No | `text-embedding-3-small` | Model used for embeddings & semantic search |
+| `SYNAPSE_AI_BUDGET_USD` | No | *(unlimited)* | Max estimated USD allowed per OpenAI request |
+| `SYNAPSE_MCP_TOKEN` | Only for `mcp_server.py --http` | *(none)* | Bearer token required to call the MCP HTTP server |
+
+---
+
+## Glossary (Non-Coder Friendly)
+
+| Term | Plain-English Meaning |
+|---|---|
+| **API** | A menu of URLs one program calls to ask another program for data or actions. |
+| **JSON** | A clean, readable text format used to pass data between the website, Rust, and Python. |
+| **SQLite** | A full database stored in a single normal file (`data/synapse.db`) on your computer. |
+| **Proxy** | A middleman route in Next.js (`/api/*`) that forwards browser requests to the Rust server. |
+| **Token** | A small chunk of text (roughly ¾ of a word) that AI models count for usage and cost. |
+| **Rate limit (5h / Weekly)** | How much quota your account has left before it refreshes in a 5-hour or 7-day window. |
+| **Embedding / Vector** | A list of numbers representing the *meaning* of a sentence so search can match ideas, not just exact words. |
+| **Chunking** | Splitting a long document into smaller overlapping pieces so AI models can read and search it accurately. |
+| **Hybrid Search (RRF)** | Combining exact keyword matches with meaning-based matches so you get the best of both worlds. |
+| **Redaction** | Automatically hiding sensitive values (passwords, API keys) with `[REDACTED]` before AI sees them. |
+| **MCP** | Model Context Protocol — a standard way for AI assistants to call tools like `synapse_health`. |
 
 ---
 
