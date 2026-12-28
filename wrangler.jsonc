@@ -1,0 +1,21 @@
+{
+  "$schema": "apps/web/node_modules/wrangler/config-schema.json",
+  "name": "synapse",
+  "main": "apps/web/.open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "vars": {
+    "SYNAPSE_RUNTIME": "workers"
+  },
+  "build": {
+    "command": "npm ci --include=dev --prefix apps/web && npm run build:cloudflare --prefix apps/web",
+    "watch_dir": "apps/web"
+  },
+  "assets": {
+    "directory": "apps/web/.open-next/assets",
+    "binding": "ASSETS"
+  }
+}

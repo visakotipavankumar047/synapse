@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { apiOrigin } from "@/lib/api-origin";
 
 const ALLOWED_ROOTS = new Set(["sessions", "projects", "decisions", "analytics", "usage", "sync", "search", "ai"]);
 
@@ -8,25 +9,33 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     return Response.json({ error: "not_found", message: "Unknown API endpoint." }, { status: 404 });
   }
 
-  const baseUrl = process.env.SYNAPSE_API_URL ?? "http://127.0.0.1:8080";
-  const target = new URL(`/${path.map(encodeURIComponent).join("/")}`, baseUrl);
-  target.search = request.nextUrl.search;
+  const origin = apiOrigin();
+  if (!origin) {
+    return Response.json(
+      { error: "api_unconfigured", message: "Synapse API origin is not configured." },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
+  const { baseUrl, headers } = origin;
   const callsAi = request.method === "POST" &&
     (path[0] === "ai" || path[0] === "search" || (path[0] === "sessions" && path[2] === "extract"));
 
   const init: RequestInit = {
     method: request.method,
+    headers,
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(callsAi ? 55_000 : 15_000),
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
-    init.headers = { "content-type": request.headers.get("content-type") ?? "application/json" };
+    headers.set("content-type", request.headers.get("content-type") ?? "application/json");
     init.body = await request.text();
   }
 
   try {
+    const target = new URL(`/${path.map(encodeURIComponent).join("/")}`, baseUrl);
+    target.search = request.nextUrl.search;
     const upstream = await fetch(target, init);
     const body = await upstream.text();
     return new Response(body, {

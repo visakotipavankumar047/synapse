@@ -1,8 +1,12 @@
 import { connection } from "next/server";
+import { apiOrigin } from "@/lib/api-origin";
 
-async function isRunning(baseUrl: string, path: string, service: string) {
+async function isRunning(origin: ReturnType<typeof apiOrigin>, path: string, service: string) {
+  if (!origin) return false;
+
   try {
-    const response = await fetch(new URL(path, baseUrl), {
+    const response = await fetch(new URL(path, origin.baseUrl), {
+      headers: origin.headers,
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(3000),
@@ -18,10 +22,10 @@ async function isRunning(baseUrl: string, path: string, service: string) {
 
 export async function GET() {
   await connection();
-  const apiUrl = process.env.SYNAPSE_API_URL ?? "http://127.0.0.1:8080";
+  const origin = apiOrigin();
   const [api, ai] = await Promise.all([
-    isRunning(apiUrl, "/health", "synapse-api"),
-    isRunning(apiUrl, "/ai/health", "synapse-ai-engine"),
+    isRunning(origin, "/health", "synapse-api"),
+    isRunning(origin, "/ai/health", "synapse-ai-engine"),
   ]);
 
   return Response.json({ api, ai }, {

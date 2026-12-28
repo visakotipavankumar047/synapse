@@ -32,6 +32,7 @@ Synapse is a local-first dashboard that collects your coding-agent sessions (**C
 - [Architecture Q&A (Why This Stack?)](#architecture-qa-why-this-stack)
 - [Glossary (Non-Coder Friendly)](#glossary-non-coder-friendly)
 - [How to Run It](#how-to-run-it)
+- [Deploy on Cloudflare Workers](#deploy-on-cloudflare-workers)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -487,6 +488,16 @@ OPENAI_API_KEY=your-key-here
 ```
 
 ---
+
+## Deploy on Cloudflare Workers
+
+Set the Workers Builds **Root directory** to the repository root, leave **Build command** blank, and set **Deploy command** to `npx wrangler@4.177.0 deploy`. Wrangler runs the OpenNext build from `apps/web` and deploys the generated Worker and assets. Run the same deploy command locally from the repository root. Add `--dry-run` to check the bundle without uploading it. The Cloudflare build disables Cache Components and partial prefetching for Workers runtime compatibility.
+
+The Worker serves Next.js and proxies its `/api/*` requests to Rust. Run the Rust API and Python AI engine on a Docker host using `compose.yaml`, with persistent storage for Rust. Keep Python on the Docker network.
+
+1. Protect the dashboard hostname with Cloudflare Access before connecting a backend that contains session data. If you use a protected custom hostname, disable the public `workers.dev` route in Wrangler after adding the custom hostname to the config.
+2. Give the Worker an HTTPS origin for Rust. For Cloudflare Tunnel, put the API origin behind a Cloudflare Access **Service Auth** policy. Set `SYNAPSE_API_URL` to the origin URL in the Worker's runtime settings and add `SYNAPSE_ACCESS_CLIENT_ID` and `SYNAPSE_ACCESS_CLIENT_SECRET` as Worker secrets for that policy. Keep `OPENAI_API_KEY` on the Python service.
+3. Open `/api/health` through the dashboard hostname. A connected stack reports `{"api":true,"ai":true}`.
 
 ## Troubleshooting
 
