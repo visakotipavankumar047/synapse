@@ -19,7 +19,6 @@ RUN apt-get update \
     && install -d -m 0750 -o synapse -g synapse /data \
     && install -m 0640 -o synapse -g synapse /dev/null /data/.gitkeep
 COPY --from=build /out/synapse-api /usr/local/bin/synapse-api
-ENV SYNAPSE_API_BIND=0.0.0.0:8080
 USER 10001:10001
 EXPOSE 8080
-CMD ["sh", "-c", "export DATABASE_PATH=${DATABASE_PATH:-/data/synapse.db}; exec synapse-api"]
+CMD ["sh", "-c", "if [ -n \"${PORT:-}\" ]; then export SYNAPSE_API_BIND=\"0.0.0.0:$PORT\"; db_default=/tmp/synapse.db; else db_default=/data/synapse.db; fi; export DATABASE_PATH=\"${DATABASE_PATH:-$db_default}\" SYNAPSE_API_BIND=\"${SYNAPSE_API_BIND:-0.0.0.0:8080}\"; exec synapse-api"]

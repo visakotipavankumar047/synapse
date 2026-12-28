@@ -495,12 +495,14 @@ OPENAI_API_KEY=your-key-here
 
 Import the GitHub repository into one Vercel project and keep its **Root Directory** at the repository root. [vercel.json](vercel.json) builds Next.js, the Rust Docker image, and the Python Docker image together. All public requests go to Next.js. The browser uses the same site's `/api/*` routes. Vercel service bindings supply `SYNAPSE_API_SERVICE_URL` to Next.js and `SYNAPSE_AI_SERVICE_URL` to Rust at runtime.
 
-For an assignment demo, set these variables in Vercel before deploying:
+In Vercel, open **Settings → Environment Variables** and set `PORT=8080` for the deployment environment you use. Both containers listen on that injected port. Vercel routes containers to port 80 when `PORT` is unset, so set this before deploying.
+
+For an assignment demo, use these settings:
 
 | Variable | Value |
 | --- | --- |
 | `PORT` | `8080` |
-| `DATABASE_PATH` | Optional override. Defaults to `/tmp/synapse.db` on Vercel. |
+| `DATABASE_PATH` | Optional override. Defaults to `/tmp/synapse.db` when Vercel injects `PORT`. Use a writable path under `/tmp`. |
 | `OPENAI_API_KEY` | Add your key as a sensitive variable to enable AI extraction and search |
 
 Vercel container storage is temporary and each Rust instance has its own SQLite file. Use the Vercel deployment with disposable demo data. For durable data on Vercel, the Rust storage layer needs an external database. Use Deployment Protection before importing private transcripts or enabling AI calls on a shared deployment. After deploying, check `/api/health` on the project's domain for `{"api":true,"ai":true}`.
