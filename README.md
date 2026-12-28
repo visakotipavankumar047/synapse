@@ -1,0 +1,383 @@
+# Synapse
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Axum-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Axum" />
+  <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React" />
+  <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge&logo=openai&logoColor=white" alt="OpenAI" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" />
+</p>
+
+Synapse is a local-first dashboard that collects your coding-agent sessions (**Codex**, **Gemini CLI**, and **Antigravity**), saves them in a single SQLite database on your computer, tracks **5-hour and weekly model usage limits**, and lets you search past work and extract engineering decisions.
+
+---
+
+## Table of Contents
+
+- [How It Works (Plain English)](#how-it-works-plain-english)
+- [Architecture Diagrams](#architecture-diagrams)
+- [What Each Language Does](#what-each-language-does)
+- [Every Rust File & Function](#every-rust-file--function)
+- [Every Python File & Function](#every-python-file--function)
+- [Every Web API & Dashboard File](#every-web-api--dashboard-file)
+- [Database Tables (SQLite)](#database-tables-sqlite)
+- [HTTP API Reference](#http-api-reference)
+- [How to Run It](#how-to-run-it)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## How It Works (Plain English)
+
+Think of Synapse like a **library with three rooms**:
+
+1. **The Front Desk (Next.js / TypeScript — `apps/web/`)**
+   This is the website you open in your browser. It shows your sessions, projects, search bar, decisions, and sidebar usage meters. It never talks directly to the database — it always asks the Rust API.
+2. **The Manager & Vault (Rust — `crates/`)**
+   This is the core server. When it starts (and when you open the Overview page), it automatically scans your computer for Codex and Antigravity session files, checks your quota limits (`agy usage --json` + Codex logs), and saves everything safely into a local SQLite file (`data/synapse.db`).
+3. **The Analyst (Python — `services/ai-engine/`)**
+   This service reads long conversations, hides secrets (like API keys and passwords), pulls out key engineering decisions with OpenAI, and ranks search results by meaning or keyword.
+
+If something isn't automatically picked up, you can also add a session manually on the **Integrations** page (`POST /api/sessions`).
+
+---
+
+## Architecture Diagrams
+
+### System Overview
+
+```mermaid
+flowchart LR
+    subgraph Local["Your Computer"]
+        Codex["Codex Logs (~/.codex/sessions)"]
+        AG["Antigravity Logs (~/.gemini/antigravity/brain)"]
+        AGY["Antigravity CLI (agy usage --json)"]
+    end
+
+    subgraph Web["Frontend (apps/web)"]
+        UI["Next.js Dashboard"]
+        Proxy["/api/[...path] Proxy"]
+    end
+
+    subgraph Rust["Backend (crates/)"]
+        API["synapse-api (Axum :8080)"]
+        Ingest["synapse-ingestion"]
+        Store["synapse-storage"]
+        DB[("SQLite (data/synapse.db)")]
+    end
+
+    subgraph Py["AI Service (services/ai-engine)"]
+        AI["FastAPI (:8000)"]
+        MCP["mcp_server.py"]
+        OAI["OpenAI API"]
+    end
+
+    Codex --> Ingest
+    AG --> Ingest
+    AGY --> Ingest
+    Ingest --> API
+    UI --> Proxy
+    Proxy --> API
+    API --> Store
+    Store --> DB
+    API --> AI
+    AI --> OAI
+    MCP --> API
+```
+
+### Automatic Sync Flow (No Manual Commands Required)
+
+```mermaid
+sequenceDiagram
+    participant User as Browser (Overview)
+    participant Web as Next.js Proxy
+    participant API as Rust API (:8080)
+    participant Disk as Local Logs & agy CLI
+    participant DB as SQLite
+
+    API->>Disk: Background sync on startup
+    Disk-->>API: Sessions + tokens + 5h/weekly limits
+    API->>DB: Save sessions & replace model_usage
+
+    User->>Web: Opens /
+    Web->>API: POST /sync
+    API-->>Web: 202 Accepted (instant, no timeout)
+    API->>Disk: Runs background sync (if not already running)
+    Web->>API: GET /analytics, /sessions, /projects, /usage
+    API->>DB: Reads live rows
+    DB-->>User: Dashboard + Sidebar limits render
+```
+
+### Project Layout
+
+```text
+synapse/
+├── apps/web/               # Next.js dashboard + server-side API proxy
+├── crates/
+│   ├── core/               # Shared data shapes (Session, Decision, ModelUsage)
+│   ├── ingestion/          # Reads local Codex/Antigravity logs & agy quota limits
+│   ├── storage/            # SQLite schema and read/write queries
+│   ├── api/                # HTTP server connecting UI, SQLite, and Python AI
+│   └── cli/                # Optional command-line tool (`synapse-cli sync`)
+├── services/ai-engine/     # Python FastAPI service + MCP server
+├── data/synapse.db         # Local SQLite database file
+└── scripts/dev.mjs         # Starts the local dev stack
+```
+
+---
+
+## What Each Language Does
+
+| Language | Role in plain English | Main folders | Key things it builds |
+|---|---|---|---|
+| **Rust** | Fast, safe backend manager & file scanner | `crates/` | Web API, SQLite database layer, local log reader, CLI tool |
+| **Python** | AI brain & text analyzer | `services/ai-engine/` | Secret redaction, decision extraction, embeddings, search ranking, MCP |
+| **TypeScript / React** | Website you click around in | `apps/web/` | Pages, charts, filters, sidebar quota bars, API proxy |
+| **SQL** | Blueprint & queries for stored data | `crates/storage/src/` | Tables for sessions, extracted decisions, and model usage |
+
+---
+
+## Every Rust File & Function
+
+### `crates/core/` — Shared Data Shapes
+Think of this crate as the **dictionary** that all other Rust crates agree on.
+
+- **`crates/core/src/lib.rs`**
+  - Exports the `models` module so other crates can import it.
+- **`crates/core/src/models.rs`**
+  - `Source` — Enum of supported agents (`Codex`, `Gemini`, `Antigravity`). `as_str()` converts it to lowercase text for SQLite/JSON.
+  - `Role` — Message sender type (`User`, `Assistant`, `Tool`, `System`, `Developer`).
+  - `Message` — One message in a session (`id`, `role`, `content`).
+  - `NewSession` — Incoming session payload before saving. `validate()` trims text and enforces safe length limits (max 100 messages, 8,000 chars each, 32,000 chars total).
+  - `SessionSummary` / `Session` — Stored session metadata and full transcript + optional AI extraction.
+  - `Decision` / `Extraction` / `SavedDecision` — Extracted engineering decisions and their evidence message IDs.
+  - `Project` / `Analytics` — Summary counts returned to the dashboard.
+  - `RateLimitWindow` — Holds one quota window (`window_minutes`, `used_percent`, `remaining_percent`, `resets_at`).
+  - `ModelUsage` / `UsageReport` — Per-model token totals (`5h`, `7d`, `total`, input/cached/output) plus 5h and weekly limits.
+
+### `crates/ingestion/` — Local File Scanner & Quota Reader
+Think of this crate as the **mail carrier** that gathers logs from your computer.
+
+- **`crates/ingestion/src/lib.rs`**
+  - `default_codex_dir()` / `default_antigravity_dir()` — Locate `~/.codex/sessions` and `~/.gemini/antigravity/brain`.
+  - `discover(filter, codex_dir, antigravity_dir, project_filter)` — Walks both folders and returns every valid `NewSession`.
+  - `parse_codex_file(path)` — Reads a Codex `.jsonl` log, pulls `session_meta` (ID and project folder), skips noisy system prompts, and keeps user/assistant messages.
+  - `parse_antigravity_file(path)` — Reads an Antigravity `transcript.jsonl`, strips `<USER_REQUEST>` wrapper tags, infers the project name from `/Projects/<name>`, and keeps user/assistant messages.
+  - `build_session(...)` — Picks a clean title from the first user message, deduplicates message IDs, and caps size so imports never fail validation.
+  - `extract_content_text(...)`, `strip_user_request_tags(...)`, `project_from_path(...)`, `infer_project_from_text(...)`, `first_line_truncated(...)`, `truncate_chars(...)` — Small text cleanup helpers.
+- **`crates/ingestion/src/usage.rs`**
+  - `discover_usage(filter, codex_dir, antigravity_dir, now_secs)` — Aggregates real token counts (`5h`, `7d`, `total`) per model across both Codex and Antigravity.
+  - `scan_codex_usage(...)` — Reads `token_usage_record` for per-model tokens and `event_msg.token_count.rate_limits` for Codex's 5h/weekly remaining %.
+  - `scan_antigravity_usage(...)` — Reads `PLANNER_RESPONSE` token fields (`input_tokens`, `cache_read_tokens`, `output_tokens`).
+  - `fetch_agy_limits()` — Runs `agy usage --json` with a **10-second timeout** (kills the process if it hangs so sync never stalls).
+  - `parse_agy_usage_json(raw)` — Turns `agy`'s JSON into `primary_limit` (`5h`) and `secondary_limit` (`weekly`).
+  - `parse_limit_window(...)`, `read_i64(...)`, `parse_rfc3339_secs(...)` — Safe number and timestamp parsing helpers.
+
+### `crates/storage/` — SQLite Database Layer
+Think of this crate as the **filing cabinet** with safe locks so data is never corrupted.
+
+- **`crates/storage/src/lib.rs`**
+  - `open_database(path)` — Opens SQLite, enables WAL mode (fast concurrent reads), enables foreign keys, sets a 5-second busy timeout, and runs the schema migration.
+- **`crates/storage/src/schema.rs`**
+  - `SCHEMA` — SQL definition for `sessions`, `session_records`, indexes, and `model_usage`.
+- **`crates/storage/src/sessions.rs`**
+  - `Repository::open(path)` — Creates the repository wrapper around the SQLite connection.
+  - `import(input)` — Saves a session inside a transaction. Returns `Created`, `Existing` (exact duplicate, safe to replay), or `Conflict` (same ID, different content).
+  - `get(id)` — Loads one full session with messages and extracted decisions.
+  - `list(filter)` / `search_candidates(filter)` — Paginated queries filtered by optional `project` and `source`.
+  - `store_extraction(extraction)` — Saves AI extraction JSON onto an existing session row (only if not already extracted).
+  - `projects(source)` — Groups sessions and decision counts by project name, optionally filtered by `codex`, `gemini`, or `antigravity`.
+  - `decisions(filter)` — Flattens extracted decisions out of JSON inside SQLite.
+  - `analytics()` — Returns workspace totals across all projects and providers.
+  - `replace_usage(models)` / `usage()` — Atomically refreshes and reads the `model_usage` snapshot.
+  - `read_id`, `read_summary`, `read_session`, `read_limit_window`, `decode_json` — Row-to-struct converters.
+
+### `crates/api/` — HTTP Server
+Think of this crate as the **switchboard** connecting the website, database, and AI service.
+
+- **`crates/api/src/main.rs`**
+  - Sets up logging, opens SQLite (`DATABASE_PATH`, default `data/synapse.db`), configures `AiEngine` (`SYNAPSE_AI_URL`, default `http://127.0.0.1:8000`), kicks off an initial background `sync_local()`, binds to `SYNAPSE_API_BIND` (default `127.0.0.1:8080`), and handles graceful shutdown on Ctrl-C / SIGTERM.
+- **`crates/api/src/state.rs`**
+  - `AppState` — Shares the SQLite repository (`Arc<Mutex<Repository>>`), `AiEngine`, and extraction lock across requests.
+  - `database(operation)` — Runs blocking SQLite work on Tokio's blocking thread pool so HTTP requests stay fast.
+- **`crates/api/src/error.rs`**
+  - `ApiError` — Clean JSON error formatter (implements `Debug` and `IntoResponse`) so raw database/internal stack traces never leak to clients.
+- **`crates/api/src/ai.rs`**
+  - `AiEngine::new(base)` — Validates the Python service URL and builds a restricted HTTP client (no redirects, no proxy, max 4 concurrent calls).
+  - `healthy()` — Calls Python `GET /health`.
+  - `post(path, body)` — Safely forwards JSON requests with an 8 MB response limit and clear timeout/error mapping.
+- **`crates/api/src/routes.rs`**
+  - `router(state)` — Registers all HTTP routes (see [HTTP API Reference](#http-api-reference)).
+  - `health` / `ai_health` — Service health checks.
+  - `import_session` / `list_sessions` / `get_session` — Session CRUD.
+  - `extract_session` — Sends a session's messages to Python `/extraction`, verifies every decision references a real message ID, and saves it to SQLite.
+  - `projects` — Lists projects with optional `?source=` filter.
+  - `decisions` / `analytics` — Knowledge and dashboard metrics.
+  - `get_usage` / `save_usage` — Reads and updates per-model token usage & limits.
+  - `sync_local(state)` — Runs full local discovery + usage scan and writes to SQLite.
+  - `sync_endpoint` — Non-blocking `POST /sync` that returns `202 Accepted` immediately while `sync_local()` runs in the background (guarded by `SYNC_RUNNING` `AtomicBool`).
+  - `search` — Pulls up to 40 candidate sessions from SQLite and ranks them via Python `/search`.
+
+### `crates/cli/` — Command-Line Tool (Optional)
+- **`crates/cli/src/main.rs`**
+  - `synapse-cli sync` — Optional manual CLI command with flags `--api-url`, `--source`, `--project`, `--codex-dir`, and `--antigravity-dir`. Sends discovered sessions to `/sessions` and token usage to `/usage`.
+
+---
+
+## Every Python File & Function
+
+All Python code lives in `services/ai-engine/`.
+
+- **`main.py`** — FastAPI web app entry point.
+  - `create_app(settings, client)` — Sets up OpenAI client lifecycle, error handlers, and all routes (`/health`, `/extraction`, `/embeddings`, `/index`, `/search`, `/evaluation`).
+- **`connectors.py`** — Settings and outbound OpenAI calls.
+  - `Settings.from_env()` — Reads `OPENAI_API_KEY`, model names, and optional per-request budget (`SYNAPSE_AI_BUDGET_USD`) from env / `.env`.
+  - `rust_health()` — Checks Rust API `/health` and `/ai/health` (used by MCP).
+  - `OpenAIConnector::require_client()` — Returns `503` if `OPENAI_API_KEY` is not configured.
+  - `check_budget(...)` — Stops a request (`429`) before calling OpenAI if the estimated cost exceeds your budget.
+  - `extract(transcript)` — Asks OpenAI to summarize a session and return structured decisions.
+  - `embed(texts)` — Generates numeric embedding vectors for semantic search.
+  - `provider_error(error)` — Maps timeouts, rate limits, and API errors to clean HTTP status codes.
+- **`functions.py`** — Core text processing & math.
+  - `redact(text)` — Masks private keys, Bearer tokens, OpenAI/GitHub/AWS keys, and `password=` / `secret=` values with `[REDACTED]`.
+  - `extract_decisions(request, connector)` — Redacts messages, calls OpenAI, verifies every decision has valid evidence message numbers, and re-redacts output.
+  - `chunk_text(text)` — Splits long text into overlapping 1,500-char chunks so sentences aren't cut in half.
+  - `index_documents(request, connector)` — Chunks and embeds documents for callers to store.
+  - `cosine(left, right)` — Measures how similar two embedding vectors are in meaning.
+  - `keyword_scores(query, documents)` — BM25-style keyword matching score.
+  - `search_documents(request, connector)` — Supports `keyword`, `semantic`, and `hybrid` (Reciprocal Rank Fusion) search.
+  - `evaluate_rankings(request)` — Computes retrieval quality metrics (`precision@k`, `recall@k`, `hit_rate@k`, `MRR@k`).
+- **`models.py`** — Pydantic input/output contracts.
+  - Strict validation models (`Message`, `ExtractionRequest`, `ExtractionResult`, `Decision`, `EmbeddingRequest`, `EmbeddingResult`, `IndexRequest`, `IndexResult`, `SearchRequest`, `SearchResult`, `EvaluationRequest`, `EvaluationResult`). Rejects unknown fields and duplicate IDs.
+- **`mcp_server.py`** — Model Context Protocol (MCP) server.
+  - Exposes the `synapse_health` tool over stdio (default) or bearer-authenticated HTTP (`--http`, requires `SYNAPSE_MCP_TOKEN`).
+- **`import_agents.py`** — Optional helper script to import sessions via the external `nessie` CLI (`--workspace`, `--dry-run`).
+- **`tests/test_service.py`** — Automated unit tests using a mocked OpenAI HTTP transport (no real API charges).
+
+---
+
+## Every Web API & Dashboard File
+
+All frontend code lives in `apps/web/`.
+
+### Server-Side API Routes (`apps/web/app/api/`)
+- **`app/api/health/route.ts`**
+  - `GET /api/health` — Checks both the Rust API (`/health`) and Python AI engine (`/ai/health`) and returns `{ api: boolean, ai: boolean }`.
+- **`app/api/[...path]/route.ts`**
+  - `GET` / `POST /api/*` — Forwards requests for `sessions`, `projects`, `decisions`, `analytics`, `usage`, `sync`, `search`, and `ai` to `SYNAPSE_API_URL` (default `http://127.0.0.1:8080`). Returns `502` JSON if the Rust API is down. Keeps the backend URL private on the server.
+
+### Shared Client Utilities (`apps/web/lib/`)
+- **`lib/api.ts`** — TypeScript mirrors of every Rust struct (`Source`, `SessionSummary`, `Session`, `Decision`, `SavedDecision`, `Project`, `Analytics`, `RateLimitWindow`, `ModelUsage`, `UsageReport`, `SearchResponse`), `apiFetch<T>()`, and date/compact-number/chart helpers (`formatDate`, `formatTime`, `compact`, `activityFor`, `decisionAnchor`).
+- **`lib/utils.ts`** — CSS class-name merge helper.
+
+### Dashboard Components (`apps/web/components/dashboard/`)
+- **`shell.tsx`**
+  - `DashboardShell` — Shared sidebar, breadcrumbs, `⌘K` search shortcut, and header.
+  - `SidebarUsage` — Live sidebar card showing **Codex** and **Gemini** 5h/7d token totals plus **5h & Weekly limit progress bars** (`% left` / `% used`).
+- **`shared.tsx`**
+  - Reusable UI blocks: `PageTitle`, `ProviderLabel`, `AnalysisLabel`, `PanelTitle`, `Empty`, `SessionTable`, `ViewLink`, `ImportLink`, `SessionStats`.
+- **`activity.tsx`**
+  - `DashboardActivity` — Powers both **Overview** (`/`) and **Analytics** (`/analytics`). Triggers background `POST /api/sync` on Overview load, then renders metric cards, daily activity bar chart, agent breakdown, **Model usage & limits** table, project usage table, recent sessions, and recent decisions.
+- **`sessions.tsx`**
+  - `Sessions` — Searchable, paginated session list filtered by text, agent (`source`), project, and analysis status. Reads initial `?project=` and `?source=` URL params.
+- **`knowledge.tsx`**
+  - `Knowledge` — Switch between expandable **Decisions** list and a **Decision graph** linking project → decision → source session.
+- **`search.tsx`**
+  - `WorkspaceSearch` — Calls `POST /api/search` with `keyword`, `semantic`, or `hybrid` modes.
+- **`integrations.tsx`**
+  - `Integrations` — Shows recorded counts per provider, a real manual import form (`POST /api/sessions`), live service health, and copyable MCP command.
+- **`service-status.tsx`**
+  - `ServiceStatus` — Live status indicator for the Rust API and Python AI engine with a manual Refresh button.
+
+### Pages (`apps/web/app/(dashboard)/`)
+- `layout.tsx` — Wraps `DashboardShell` in `<Suspense>` for Next.js 16 Cache Components compatibility.
+- `page.tsx` & `overview/page.tsx` — Render `DashboardActivity` (Overview).
+- `analytics/page.tsx` — Renders `DashboardActivity` with `analytics={true}`.
+- `sessions/page.tsx` — Renders `Sessions`.
+- `sessions/[id]/page.tsx` — Loads a single session by UUID, shows its full message transcript, summary, extracted decisions, and an **Extract decisions** button (`POST /api/sessions/{id}/extract`).
+- `projects/page.tsx` — Lists projects with filter tabs: **All agents**, **Codex**, **Gemini CLI**, **Antigravity** (calls `GET /api/projects?source=...`).
+- `knowledge/page.tsx` — Renders `Knowledge`.
+- `search/page.tsx` — Renders `WorkspaceSearch`.
+- `integrations/page.tsx` — Renders `Integrations`.
+
+---
+
+## Database Tables (SQLite)
+
+Stored locally in `data/synapse.db` with WAL mode enabled:
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `sessions` | Tracks unique source IDs to prevent duplicate imports | `source`, `external_id` |
+| `session_records` | Full imported conversations and extracted AI JSON | `id`, `source`, `external_id`, `project`, `title`, `imported_at`, `messages`, `extraction` |
+| `model_usage` | Latest per-model token totals and 5h/weekly quota snapshot | `source`, `model`, `input_tokens`, `cached_tokens`, `output_tokens`, `total_tokens`, `tokens_5h`, `tokens_7d`, `primary_*`, `secondary_*`, `plan_type` |
+
+---
+
+## HTTP API Reference
+
+All routes are served by `synapse-api` (`:8080`) and proxied by Next.js under `/api/*`.
+
+| Method & Path | What it does |
+|---|---|
+| `GET /health` | Rust API health check |
+| `GET /ai/health` | Python AI engine health check |
+| `GET /sessions` | List sessions (`?project=`, `?source=`, `?limit=`, `?offset=`) |
+| `POST /sessions` | Import a session manually (idempotent by `source` + `external_id`) |
+| `GET /sessions/{id}` | Get one full session by UUID |
+| `POST /sessions/{id}/extract` | Extract summary & decisions using Python AI + OpenAI |
+| `GET /projects` | List projects (`?source=codex\|gemini\|antigravity`) |
+| `GET /decisions` | List extracted decisions (`?project=`, `?source=`, `?limit=`, `?offset=`) |
+| `GET /analytics` | Aggregate workspace counts |
+| `GET /usage` | Read per-model token totals & 5h/weekly limits |
+| `POST /usage` | Replace stored `model_usage` snapshot |
+| `POST /sync` | Trigger non-blocking background sync (`202 Accepted`) |
+| `POST /search` | Search sessions (`keyword`, `semantic`, or `hybrid`) |
+| `POST /ai/{operation}` | Direct proxy to Python AI (`extraction`, `embeddings`, `index`, `search`, `evaluation`) |
+
+---
+
+## How to Run It
+
+From the repository root:
+
+```bash
+# Start Rust API, Python AI engine, and Next.js dashboard together
+npm run dev
+```
+
+Or run individual checks:
+
+```bash
+# Rust tests & type-check
+cargo test --workspace
+cargo check --workspace
+
+# Frontend lint & type-check
+npm --prefix apps/web run lint
+npx --prefix apps/web tsc --noEmit -p apps/web/tsconfig.json
+
+# Python tests (mocked OpenAI, no API cost)
+pytest services/ai-engine/tests
+```
+
+To enable AI extraction and semantic/hybrid search, add your OpenAI key to `services/ai-engine/.env`:
+
+```env
+OPENAI_API_KEY=your-key-here
+```
+
+---
+
+## Troubleshooting
+
+- **`POST /extract` returns `503 Service Unavailable`** — `OPENAI_API_KEY` is missing in `services/ai-engine/.env`. Add it and restart the AI engine.
+- **Sidebar says `Run sync to populate`** — Make sure `synapse-api` is running the latest build (`GET /api/usage` should return `200`). Opening `/` triggers a background sync automatically.
+- **Old `gemini` vs `antigravity` project counts** — Sessions imported before `antigravity` was added as its own source may still carry `source = "gemini"` in SQLite. New imports distinguish `codex`, `gemini`, and `antigravity`.
+- **`error: could not find Cargo.toml`** — Only happens if you run `cargo` outside the `synapse/` folder. You don't need to run `cargo run -p synapse-cli -- sync` anymore because the API and dashboard sync automatically.

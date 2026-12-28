@@ -1,0 +1,12 @@
+[package]
+name = "synapse-storage"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+uuid = { version = "1.30.0", features = ["v4"] }
+synapse-core = { version = "0.1.0", path = "../core" }

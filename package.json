@@ -1,0 +1,8 @@
+{
+  "name": "synapse",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "import:agents": "services/ai-engine/.venv/bin/python services/ai-engine/import_agents.py"
+  }
+}

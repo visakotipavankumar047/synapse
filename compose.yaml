@@ -1,0 +1,105 @@
+x-defaults: &defaults
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 15s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *defaults
+    build:
+      context: ./apps/web
+      target: runtime
+    environment:
+      SYNAPSE_API_URL: ${SYNAPSE_API_URL:-http://api:8080}
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [backend, edge]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 30s
+
+  api:
+    <<: *defaults
+    stop_grace_period: 60s
+    build:
+      context: .
+      dockerfile: crates/api/Dockerfile
+    environment:
+      SYNAPSE_API_BIND: "0.0.0.0:8080"
+      DATABASE_PATH: ${DATABASE_PATH:-/data/synapse.db}
+      SYNAPSE_AI_URL: ${SYNAPSE_AI_URL:-http://ai:8000}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - synapse-data:/data
+    networks: [backend]
+    depends_on:
+      ai:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+
+  ai:
+    <<: *defaults
+    image: synapse-ai:local
+    build: ./services/ai-engine
+    environment:
+      SYNAPSE_API_URL: ${SYNAPSE_API_URL:-http://api:8080}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-}
+      OPENAI_GENERATION_MODEL: ${OPENAI_GENERATION_MODEL:-}
+      SYNAPSE_AI_BUDGET_USD: ${SYNAPSE_AI_BUDGET_USD:-}
+    networks: [backend, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+
+  mcp:
+    <<: *defaults
+    restart: "no"
+    profiles: [mcp]
+    image: synapse-ai:local
+    pull_policy: never
+    command: ["python", "mcp_server.py", "--http"]
+    environment:
+      SYNAPSE_API_URL: ${SYNAPSE_API_URL:-http://api:8080}
+      SYNAPSE_MCP_TOKEN: ${SYNAPSE_MCP_TOKEN:-}
+    ports:
+      - "127.0.0.1:9000:9000"
+    networks: [backend, edge]
+    depends_on:
+      ai:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9000), timeout=3).close()"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 10s
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  synapse-data: {}
