@@ -135,7 +135,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   };
   const code = usesLocalConnector() ? pairingCode() : null;
   if (usesLocalConnector() && !code) {
-    throw new ApiError("Connect this computer from Integrations to see its local data.", 401);
+    throw new ApiError("Approve a connection to view data from this computer.", 401);
   }
   const response = code
     ? await connectorFetch(path, code, options)

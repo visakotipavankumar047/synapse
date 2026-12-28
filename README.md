@@ -494,13 +494,13 @@ OPENAI_API_KEY=your-key-here
 
 ### macOS automatic connection
 
-On the Mac with your agent files, install Node.js, Rust and Python, then double-click **Install Synapse Connector.command** in your Synapse folder once. It installs a login item for your macOS account and opens Synapse to pair this browser. In recent Chrome, allow loopback access when prompted. After that, the connector starts when you sign in and the browser remembers the pairing. Opening **Overview** syncs the agent files automatically. Keep the repository in place so the login item can find the connector.
+On the Mac with your agent files, install Node.js, Rust and Python, then double-click **Install Synapse Connector.command** in your Synapse folder once. It installs a login item for your macOS account and opens Synapse. Click **Connect this computer**, then **Approve** on the local connector page. In recent Chrome, allow loopback access when prompted. The connector starts at macOS login and the browser remembers the connection. Opening **Overview** syncs the agent files automatically. Keep the repository in place so the login item can find the connector.
 
 To remove the login item and revoke the pairing without deleting SQLite, run `./Install\ Synapse\ Connector.command --uninstall` from the repository root. Open the installer again if you switch browsers or move the repository.
 
 ### Linux or manual connection
 
-Run `npm run connect` from the repository on the computer with your agent files. Open **Integrations** on the Synapse Vercel site, enter the pairing code printed in your terminal, and allow loopback access. Keep the command running for this mode.
+Run `npm run connect` from the repository on the computer with your agent files. Open **Integrations** on the Synapse Vercel site, choose **Connect this computer → Approve**, and allow loopback access. Keep the command running for this mode.
 
 Synapse reads Codex recordings under `~/.codex/sessions`, Gemini CLI chat recordings under `~/.gemini/tmp/*/chats`, and Antigravity recordings under `~/.gemini/antigravity/brain`. Token usage appears when the agent recording includes model and token information. Imported records go to `data/synapse.db` on that computer. The hosted frontend fetches the paired data directly over loopback. There is no cloud upload. AI extraction and semantic search remain available from the local dashboard started with `npm run dev`.
 

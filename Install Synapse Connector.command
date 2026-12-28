@@ -133,13 +133,13 @@ def main():
     run_launchctl("bootstrap", domain, str(plist))
     print("Starting Synapse. The first start may take a few minutes.", flush=True)
     wait_until_ready(code, log)
-    pairing_url = f"{SITE}/integrations#pair={code}"
+    pairing_url = f"{SITE}/integrations"
     chrome = subprocess.run(
         ["/usr/bin/open", "-a", "Google Chrome", pairing_url], capture_output=True, timeout=15,
     )
     if chrome.returncode != 0:
         subprocess.run(["/usr/bin/open", pairing_url], check=True, capture_output=True, timeout=15)
-    print("Synapse is ready. Allow loopback access in your browser when prompted.")
+    print("Synapse is ready. In your browser, select Connect this computer, then Approve.")
 
 
 if __name__ == "__main__":

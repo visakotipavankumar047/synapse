@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { Activity, BookOpen, CalendarDays, CheckCircle2, Layers3 } from "lucide-react";
 import Link from "next/link";
+import { connectorApprovalUrl, usesLocalConnector } from "@/lib/companion";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   activityFor,
+  ApiError,
   apiFetch,
   compact,
   decisionAnchor,
@@ -135,6 +137,7 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
   const [stats, setStats] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [needsConnection, setNeedsConnection] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -170,7 +173,10 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
         setModels(usageData.models);
       })
       .catch((err: Error) => {
-        if (!controller.signal.aborted) setError(err.message);
+        if (!controller.signal.aborted) {
+          setError(err.message);
+          setNeedsConnection(usesLocalConnector() && err instanceof ApiError && err.status === 401);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -192,7 +198,9 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
       <label className="date-filter"><CalendarDays size={16} aria-hidden="true" /><span className="sr-only">Date range</span><select value={days} onChange={(event) => setDays(Number(event.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select></label>
       {!analytics && <ImportLink />}
     </PageTitle>
-    {error && <section className="dash-panel"><Empty title="Could not load workspace data">{error} <Link href="/integrations">Open Integrations</Link></Empty></section>}
+    {error && <section className="dash-panel"><Empty title="Could not load workspace data">{error} {needsConnection
+      ? <a href={connectorApprovalUrl}>Connect this computer</a>
+      : <Link href="/integrations">Open Integrations</Link>}</Empty></section>}
     {!error && loading && <section className="dash-panel"><Empty title="Loading workspace…">Fetching data from Synapse API.</Empty></section>}
     {!error && !loading && <>
       <dl className="metric-grid">
