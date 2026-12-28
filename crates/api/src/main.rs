@@ -27,12 +27,7 @@ async fn main() {
         .unwrap_or_else(|_| "http://127.0.0.1:8000".into());
     let ai = AiEngine::new(&ai_url).expect("failed to configure the AI engine");
     let state = AppState::new(repository, ai);
-    let sync_state = state.clone();
-    tokio::spawn(async move {
-        if routes::sync_local(&sync_state).await.is_err() {
-            tracing::warn!("initial local sync failed");
-        }
-    });
+    routes::start_sync(state.clone());
     let app = routes::router(state);
     let bind = env::var("SYNAPSE_API_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&bind)

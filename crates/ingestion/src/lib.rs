@@ -1,6 +1,8 @@
 //! Discover and parse local Codex CLI and Antigravity session transcripts.
 
+mod gemini;
 mod usage;
+pub use gemini::default_gemini_dir;
 pub use usage::discover_usage;
 
 use std::{
@@ -25,6 +27,7 @@ pub enum SourceFilter {
     All,
     Codex,
     Gemini,
+    Antigravity,
 }
 
 #[derive(Debug, Default)]
@@ -34,10 +37,16 @@ pub struct DiscoveryResult {
 }
 
 pub fn default_codex_dir() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("CODEX_HOME").filter(|home| !home.is_empty()) {
+        return Some(PathBuf::from(home).join("sessions"));
+    }
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex/sessions"))
 }
 
 pub fn default_antigravity_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("SYNAPSE_ANTIGRAVITY_DIR").filter(|dir| !dir.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".gemini/antigravity/brain"))
 }
 
@@ -69,6 +78,19 @@ pub fn discover(
     }
 
     if matches!(filter, SourceFilter::All | SourceFilter::Gemini)
+        && let Some(dir) = default_gemini_dir().filter(|dir| dir.is_dir())
+    {
+        for path in gemini::recordings(&dir) {
+            match gemini::parse_session(&path) {
+                Ok(Some(session)) if matches_project(&session, needle.as_deref()) => {
+                    result.sessions.push(session);
+                }
+                _ => result.skipped += 1,
+            }
+        }
+    }
+
+    if matches!(filter, SourceFilter::All | SourceFilter::Antigravity)
         && let Some(dir) = antigravity_dir.filter(|d| d.is_dir())
     {
         for entry in WalkDir::new(dir).into_iter().filter_map(Result::ok) {
@@ -208,7 +230,7 @@ pub fn parse_antigravity_file(path: &Path) -> anyhow::Result<Option<NewSession>>
         .map(|id| format!("ag-{id}"))
         .unwrap_or_default();
     let project = project.unwrap_or_else(|| "antigravity".to_owned());
-    Ok(build_session(Source::Gemini, &external_id, &project, raw_messages))
+    Ok(build_session(Source::Antigravity, &external_id, &project, raw_messages))
 }
 
 fn build_session(
@@ -392,7 +414,7 @@ mod tests {
         )
         .unwrap();
         let session = parse_antigravity_file(&path).unwrap().unwrap();
-        assert_eq!(session.source, Source::Gemini);
+        assert_eq!(session.source, Source::Antigravity);
         assert_eq!(session.external_id, "ag-conv-abc");
         assert_eq!(session.project, "synapse");
         assert_eq!(session.title, "Check /Projects/synapse build");

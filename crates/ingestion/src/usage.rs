@@ -12,7 +12,7 @@ use serde_json::Value;
 use synapse_core::models::{ModelUsage, RateLimitWindow, Source};
 use walkdir::WalkDir;
 
-use crate::SourceFilter;
+use crate::{SourceFilter, default_gemini_dir, gemini};
 
 const FIVE_HOURS_SECS: i64 = 5 * 60 * 60;
 const SEVEN_DAYS_SECS: i64 = 7 * 24 * 60 * 60;
@@ -83,6 +83,25 @@ pub fn discover_usage(
     }
 
     if matches!(filter, SourceFilter::All | SourceFilter::Gemini)
+        && let Some(dir) = default_gemini_dir().filter(|dir| dir.is_dir())
+    {
+        for path in gemini::recordings(&dir) {
+            if let Ok(recording) = gemini::read_recording(&path) {
+                for message in recording.messages {
+                    let Some(model) = message["model"].as_str() else { continue };
+                    let Some(tokens) = message["tokens"].as_object() else { continue };
+                    let count = |name| tokens.get(name).and_then(Value::as_i64).unwrap_or(0).max(0);
+                    let timestamp = message["timestamp"].as_str();
+                    totals.entry(("gemini", model.to_owned())).or_default().add(
+                        count("input"), count("cached"), count("output"), count("total"),
+                        timestamp.and_then(parse_rfc3339_secs), timestamp, now_secs,
+                    );
+                }
+            }
+        }
+    }
+
+    if matches!(filter, SourceFilter::All | SourceFilter::Antigravity)
         && let Some(dir) = antigravity_dir.filter(|d| d.is_dir())
     {
         for entry in WalkDir::new(dir).into_iter().filter_map(Result::ok) {
@@ -95,7 +114,7 @@ pub fn discover_usage(
         }
     }
 
-    let agy_limits = if matches!(filter, SourceFilter::All | SourceFilter::Gemini) {
+    let agy_limits = if matches!(filter, SourceFilter::All | SourceFilter::Antigravity) {
         fetch_agy_limits()
     } else {
         (None, None)
@@ -104,10 +123,10 @@ pub fn discover_usage(
     totals
         .into_iter()
         .map(|((source_str, model), acc)| {
-            let source = if source_str == "codex" {
-                Source::Codex
-            } else {
-                Source::Gemini
+            let source = match source_str {
+                "codex" => Source::Codex,
+                "antigravity" => Source::Antigravity,
+                _ => Source::Gemini,
             };
             let (primary_limit, secondary_limit, plan_type, limit_updated) =
                 if source == Source::Codex {
@@ -122,8 +141,10 @@ pub fn discover_usage(
                             )
                         })
                         .unwrap_or((None, None, None, None))
-                } else {
+                } else if source == Source::Antigravity {
                     (agy_limits.0.clone(), agy_limits.1.clone(), None, None)
+                } else {
+                    (None, None, None, None)
                 };
             ModelUsage {
                 source,
@@ -224,7 +245,7 @@ fn scan_antigravity_usage(
         let raw_ts = value.get("created_at").and_then(Value::as_str);
         let ts = raw_ts.and_then(parse_rfc3339_secs);
         totals
-            .entry(("gemini", model.to_owned()))
+            .entry(("antigravity", model.to_owned()))
             .or_default()
             .add(input, cached, output, total, ts, raw_ts, now_secs);
     }
@@ -407,7 +428,7 @@ mod tests {
         assert_eq!(codex_row.secondary_limit.as_ref().unwrap().remaining_percent, 88.0);
         assert_eq!(codex_row.plan_type.as_deref(), Some("plus"));
 
-        let ag_row = report.iter().find(|r| r.source == Source::Gemini).unwrap();
+        let ag_row = report.iter().find(|r| r.source == Source::Antigravity).unwrap();
         assert_eq!(ag_row.total_tokens, 750);
         assert_eq!(ag_row.tokens_5h, 750);
         assert!(ag_row.primary_limit.is_none());

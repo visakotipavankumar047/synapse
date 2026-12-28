@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { PanelTitle } from "./shared";
 
 type Health = { api: boolean; ai: boolean };
@@ -15,11 +16,7 @@ export default function ServiceStatus() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch("/api/health", { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error("Health request failed");
-        return response.json();
-      })
+    apiFetch<Health>("/health", { signal: controller.signal })
       .then((result: Health) => {
         if (!controller.signal.aborted) setHealth(result);
       })

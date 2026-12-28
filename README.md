@@ -32,6 +32,7 @@ Synapse is a local-first dashboard that collects your coding-agent sessions (**C
 - [Architecture Q&A (Why This Stack?)](#architecture-qa-why-this-stack)
 - [Glossary (Non-Coder Friendly)](#glossary-non-coder-friendly)
 - [How to Run It](#how-to-run-it)
+- [Connect a computer to the hosted dashboard](#connect-a-computer-to-the-hosted-dashboard)
 - [Deploy Synapse](#deploy-synapse)
 - [Troubleshooting](#troubleshooting)
 
@@ -44,7 +45,7 @@ Think of Synapse like a **library with three rooms**:
 1. **The Front Desk (Next.js / TypeScript — `apps/web/`)**
    This is the website you open in your browser. It shows your sessions, projects, search bar, decisions, and sidebar usage meters. It never talks directly to the database — it always asks the Rust API.
 2. **The Manager & Vault (Rust — `crates/`)**
-   This is the core server. When it starts (and when you open the Overview page), it automatically scans your computer for Codex and Antigravity session files, checks your quota limits (`agy usage --json` + Codex logs), and saves everything safely into a local SQLite file (`data/synapse.db`).
+   This is the core server. When it starts (and when you open the Overview page), it automatically scans your computer for Codex, Gemini CLI, and Antigravity session files, checks your quota limits (`agy usage --json` + Codex logs), and saves everything safely into a local SQLite file (`data/synapse.db`).
 3. **The Analyst (Python — `services/ai-engine/`)**
    This service reads long conversations, hides secrets (like API keys and passwords), pulls out key engineering decisions with OpenAI, and ranks search results by meaning or keyword.
 
@@ -125,7 +126,7 @@ synapse/
 ├── apps/web/               # Next.js dashboard + server-side API proxy
 ├── crates/
 │   ├── core/               # Shared data shapes (Session, Decision, ModelUsage)
-│   ├── ingestion/          # Reads local Codex/Antigravity logs & agy quota limits
+│   ├── ingestion/          # Reads Codex, Gemini CLI, and Antigravity recordings and usage
 │   ├── storage/            # SQLite schema and read/write queries
 │   ├── api/                # HTTP server connecting UI, SQLite, and Python AI
 │   └── cli/                # Optional command-line tool (`synapse-cli sync`)
@@ -176,7 +177,7 @@ Think of this crate as the **mail carrier** that gathers logs from your computer
   - `build_session(...)` — Picks a clean title from the first user message, deduplicates message IDs, and caps size so imports never fail validation.
   - `extract_content_text(...)`, `strip_user_request_tags(...)`, `project_from_path(...)`, `infer_project_from_text(...)`, `first_line_truncated(...)`, `truncate_chars(...)` — Small text cleanup helpers.
 - **`crates/ingestion/src/usage.rs`**
-  - `discover_usage(filter, codex_dir, antigravity_dir, now_secs)` — Aggregates real token counts (`5h`, `7d`, `total`) per model across both Codex and Antigravity.
+  - `discover_usage(filter, codex_dir, antigravity_dir, now_secs)` — Aggregates real token counts (`5h`, `7d`, `total`) per model across Codex, Gemini CLI, and Antigravity.
   - `scan_codex_usage(...)` — Reads `token_usage_record` for per-model tokens and `event_msg.token_count.rate_limits` for Codex's 5h/weekly remaining %.
   - `scan_antigravity_usage(...)` — Reads `PLANNER_RESPONSE` token fields (`input_tokens`, `cache_read_tokens`, `output_tokens`).
   - `fetch_agy_limits()` — Runs `agy usage --json` with a **10-second timeout** (kills the process if it hangs so sync never stalls).
@@ -283,7 +284,7 @@ All frontend code lives in `apps/web/`.
 ### Dashboard Components (`apps/web/components/dashboard/`)
 - **`shell.tsx`**
   - `DashboardShell` — Shared sidebar, breadcrumbs, `⌘K` search shortcut, and header.
-  - `SidebarUsage` — Live sidebar card showing **Codex** and **Gemini** 5h/7d token totals plus **5h & Weekly limit progress bars** (`% left` / `% used`).
+  - `SidebarUsage` — Live sidebar card showing **Codex**, **Gemini CLI**, and **Antigravity** 5h/7d token totals plus **5h & Weekly limit progress bars** (`% left` / `% used`).
 - **`shared.tsx`**
   - Reusable UI blocks: `PageTitle`, `ProviderLabel`, `AnalysisLabel`, `PanelTitle`, `Empty`, `SessionTable`, `ViewLink`, `ImportLink`, `SessionStats`.
 - **`activity.tsx`**
@@ -488,6 +489,18 @@ OPENAI_API_KEY=your-key-here
 ```
 
 ---
+
+## Connect a computer to the hosted dashboard
+
+On the Mac or Linux computer with your agent files, install Node.js, Rust and Python, then run this from the Synapse repository:
+
+```sh
+npm run connect
+```
+
+Keep the connector running. In a recent version of Chrome, open **Integrations** on the Synapse Vercel site, enter the pairing code printed in your terminal, and allow loopback access if prompted. The code is scoped to the browser tab and rotates when the connector restarts. Open **Overview** to sync and view the local projects, sessions, decisions, and usage.
+
+Synapse reads Codex recordings under `~/.codex/sessions`, Gemini CLI chat recordings under `~/.gemini/tmp/*/chats`, and Antigravity recordings under `~/.gemini/antigravity/brain`. Token usage appears when the agent recording includes model and token information. Imported records go to `data/synapse.db` on that computer. The hosted frontend fetches the paired data directly over loopback. There is no cloud upload. AI extraction and semantic search remain available from the local dashboard started with `npm run dev`.
 
 ## Deploy Synapse
 

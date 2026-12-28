@@ -22,6 +22,7 @@ enum SourceArg {
     All,
     Codex,
     Gemini,
+    Antigravity,
 }
 
 impl From<SourceArg> for SourceFilter {
@@ -30,6 +31,7 @@ impl From<SourceArg> for SourceFilter {
             SourceArg::All => Self::All,
             SourceArg::Codex => Self::Codex,
             SourceArg::Gemini => Self::Gemini,
+            SourceArg::Antigravity => Self::Antigravity,
         }
     }
 }

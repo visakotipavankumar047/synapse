@@ -65,7 +65,8 @@ function SidebarUsage() {
 
   const groups = [
     { label: "Codex", color: "#355ce8", ...summarizeSource(models, (m) => m.source === "codex") },
-    { label: "Gemini", color: "#9270d9", ...summarizeSource(models, (m) => m.source === "gemini" || m.source === "antigravity") },
+    { label: "Gemini", color: "#9270d9", ...summarizeSource(models, (m) => m.source === "gemini") },
+    { label: "Antigravity", color: "#128579", ...summarizeSource(models, (m) => m.source === "antigravity") },
   ].filter((g) => g.count > 0);
 
   return (

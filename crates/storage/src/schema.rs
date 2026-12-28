@@ -19,6 +19,18 @@ CREATE TABLE IF NOT EXISTS session_records (
     UNIQUE (source, external_id),
     FOREIGN KEY (source, external_id) REFERENCES sessions (source, external_id)
 );
+-- Older Antigravity imports used Gemini as the source and reserved the ag- ID prefix.
+INSERT OR IGNORE INTO sessions (source, external_id)
+    SELECT 'antigravity', external_id FROM session_records
+    WHERE source = 'gemini' AND external_id GLOB 'ag-*';
+
+UPDATE session_records AS legacy SET source = 'antigravity'
+    WHERE source = 'gemini' AND external_id GLOB 'ag-*'
+    AND NOT EXISTS (
+        SELECT 1 FROM session_records AS current
+        WHERE current.source = 'antigravity' AND current.external_id = legacy.external_id
+    );
+
 CREATE INDEX IF NOT EXISTS session_records_recent
     ON session_records (imported_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS session_records_project

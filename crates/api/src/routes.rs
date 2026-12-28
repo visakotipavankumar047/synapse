@@ -47,7 +47,7 @@ pub fn router(state: AppState) -> Router {
         .route("/decisions", get(decisions))
         .route("/analytics", get(analytics))
         .route("/usage", get(get_usage).post(save_usage))
-        .route("/sync", post(sync_endpoint))
+        .route("/sync", get(sync_status).post(sync_endpoint))
         .route("/search", post(search))
         .with_state(state)
 }
@@ -271,24 +271,33 @@ struct SyncSummary {
 }
 
 pub async fn sync_local(state: &AppState) -> Result<Value, ApiError> {
-    let codex_dir = default_codex_dir();
-    let antigravity_dir = default_antigravity_dir();
-    let discovered = discover(
-        SourceFilter::All,
-        codex_dir.as_deref(),
-        antigravity_dir.as_deref(),
-        None,
-    );
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let usage = discover_usage(
-        SourceFilter::All,
-        codex_dir.as_deref(),
-        antigravity_dir.as_deref(),
-        now_secs,
-    );
+    let (discovered, usage) = tokio::task::spawn_blocking(|| {
+        let codex_dir = default_codex_dir();
+        let antigravity_dir = default_antigravity_dir();
+        let discovered = discover(
+            SourceFilter::All,
+            codex_dir.as_deref(),
+            antigravity_dir.as_deref(),
+            None,
+        );
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let usage = discover_usage(
+            SourceFilter::All,
+            codex_dir.as_deref(),
+            antigravity_dir.as_deref(),
+            now_secs,
+        );
+        (discovered, usage)
+    })
+    .await
+    .map_err(|_| ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "sync_failed",
+        "Local session discovery could not complete.",
+    ))?;
     let skipped = discovered.skipped;
     let models = usage.len();
     let summary = state
@@ -322,12 +331,16 @@ pub async fn sync_local(state: &AppState) -> Result<Value, ApiError> {
     Ok(json!(summary))
 }
 
-async fn sync_endpoint(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+async fn sync_status() -> Json<Value> {
+    Json(json!({ "running": SYNC_RUNNING.load(Ordering::Acquire) }))
+}
+
+pub fn start_sync(state: AppState) -> bool {
     if SYNC_RUNNING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
         .is_err()
     {
-        return (StatusCode::ACCEPTED, Json(json!({ "status": "running" })));
+        return false;
     }
     tokio::spawn(async move {
         if sync_local(&state).await.is_err() {
@@ -335,7 +348,12 @@ async fn sync_endpoint(State(state): State<AppState>) -> (StatusCode, Json<Value
         }
         SYNC_RUNNING.store(false, Ordering::Release);
     });
-    (StatusCode::ACCEPTED, Json(json!({ "status": "started" })))
+    true
+}
+
+async fn sync_endpoint(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let status = if start_sync(state) { "started" } else { "running" };
+    (StatusCode::ACCEPTED, Json(json!({ "status": status })))
 }
 
 #[derive(Default, Deserialize, Serialize)]

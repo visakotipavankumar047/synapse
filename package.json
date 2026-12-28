@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "connect": "node scripts/dev.mjs --companion",
     "import:agents": "services/ai-engine/.venv/bin/python services/ai-engine/import_agents.py"
   }
 }

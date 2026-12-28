@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowDownToLine, Check, Copy, Plug } from "lucide-react";
 import Link from "next/link";
 import { apiFetch, sourceLabel, sources, type Analytics, type SessionSummary, type Source } from "@/lib/api";
+import { LocalConnection } from "./local-connection";
 import ServiceStatus from "./service-status";
 import { PageTitle, PanelTitle, ProviderIcon, ViewLink } from "./shared";
 
@@ -111,6 +112,7 @@ export function Integrations() {
         </section>
       </div>
       <div className="detail-aside">
+        <LocalConnection />
         <ServiceStatus />
         <section className="dash-panel">
           <PanelTitle title="MCP" description="Local stdio connection" />

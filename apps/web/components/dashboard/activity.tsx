@@ -149,7 +149,15 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
 
     const syncFirst = analytics
       ? Promise.resolve()
-      : apiFetch("/sync", { method: "POST", signal: controller.signal }).catch(() => undefined);
+      : (async () => {
+          await apiFetch("/sync", { method: "POST", signal: controller.signal });
+          const deadline = Date.now() + 20000;
+          while (Date.now() < deadline && !controller.signal.aborted) {
+            const { running } = await apiFetch<{ running: boolean }>("/sync", { signal: controller.signal });
+            if (!running) return;
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        })().catch(() => undefined);
 
     syncFirst
       .then(load)
@@ -184,7 +192,7 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
       <label className="date-filter"><CalendarDays size={16} aria-hidden="true" /><span className="sr-only">Date range</span><select value={days} onChange={(event) => setDays(Number(event.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select></label>
       {!analytics && <ImportLink />}
     </PageTitle>
-    {error && <section className="dash-panel"><Empty title="Could not load workspace data">{error}</Empty></section>}
+    {error && <section className="dash-panel"><Empty title="Could not load workspace data">{error} <Link href="/integrations">Open Integrations</Link></Empty></section>}
     {!error && loading && <section className="dash-panel"><Empty title="Loading workspace…">Fetching data from Synapse API.</Empty></section>}
     {!error && !loading && <>
       <dl className="metric-grid">

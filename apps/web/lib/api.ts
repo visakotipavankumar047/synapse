@@ -1,3 +1,5 @@
+import { connectorFetch, pairingCode, usesLocalConnector } from "./companion";
+
 export type Source = "codex" | "gemini" | "antigravity";
 export type Role = "user" | "assistant" | "tool" | "system" | "developer";
 export type SearchMode = "keyword" | "semantic" | "hybrid";
@@ -124,13 +126,20 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  const options = {
     ...init,
-    cache: "no-store",
+    cache: "no-store" as const,
     headers: init?.body
       ? { "content-type": "application/json", ...init.headers }
       : init?.headers,
-  });
+  };
+  const code = usesLocalConnector() ? pairingCode() : null;
+  if (usesLocalConnector() && !code) {
+    throw new ApiError("Connect this computer from Integrations to see its local data.", 401);
+  }
+  const response = code
+    ? await connectorFetch(path, code, options)
+    : await fetch(`/api${path}`, options);
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {

@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { startCompanion } from "./companion.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const web = join(root, "apps", "web");
@@ -13,6 +14,8 @@ const host = "127.0.0.1";
 const children = new Set();
 const shutdown = new AbortController();
 let forceStop;
+let companion;
+const companionMode = process.argv[2] === "--companion";
 
 function signalChildren(signal) {
   for (const child of children) {
@@ -30,6 +33,7 @@ function stop(exitCode) {
   if (shutdown.signal.aborted) return;
   process.exitCode = exitCode;
   shutdown.abort();
+  companion?.close();
   signalChildren("SIGTERM");
   forceStop = setTimeout(() => signalChildren("SIGKILL"), 6000);
   forceStop.unref();
@@ -87,7 +91,7 @@ async function exists(path) {
 
 async function prepareDependencies() {
   const next = join(web, "node_modules", "next", "dist", "bin", "next");
-  if (!(await exists(next))) {
+  if (!companionMode && !(await exists(next))) {
     console.log("[synapse] Installing frontend dependencies");
     await setup("npm ci", "npm", ["ci"], web);
   }
@@ -171,12 +175,17 @@ try {
   ]);
   await waitForHealth(apiUrl, "synapse-ai-engine", "/ai/health");
 
-  const nextArgs = process.argv.slice(2);
-  const hostname = nextArgs.some((arg) => arg === "-H" || arg === "--hostname" || arg.startsWith("--hostname="));
-  console.log("[synapse] Both backends are ready. Starting Next.js");
-  start("Next.js", process.execPath, [next, "dev", ...(hostname ? [] : ["--hostname", host]), ...nextArgs], web, {
-    SYNAPSE_API_URL: apiUrl,
-  });
+  if (companionMode) {
+    companion = await startCompanion(apiUrl);
+    if (shutdown.signal.aborted) companion.close();
+  } else {
+    const nextArgs = process.argv.slice(2);
+    const hostname = nextArgs.some((arg) => arg === "-H" || arg === "--hostname" || arg.startsWith("--hostname="));
+    console.log("[synapse] Both backends are ready. Starting Next.js");
+    start("Next.js", process.execPath, [next, "dev", ...(hostname ? [] : ["--hostname", host]), ...nextArgs], web, {
+      SYNAPSE_API_URL: apiUrl,
+    });
+  }
   if (!shutdown.signal.aborted) await once(shutdown.signal, "abort");
 } catch (error) {
   if (!shutdown.signal.aborted) {
