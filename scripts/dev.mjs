@@ -16,6 +16,7 @@ const shutdown = new AbortController();
 let forceStop;
 let companion;
 const companionMode = process.argv[2] === "--companion";
+const pairingFile = companionMode ? process.argv[3] : undefined;
 
 function signalChildren(signal) {
   for (const child of children) {
@@ -160,7 +161,8 @@ try {
   console.log(`[synapse] SQLite:    ${databasePath}`);
 
   start("AI engine", python, [
-    "-m", "uvicorn", "main:app", "--host", host, "--port", String(aiPort), "--reload",
+    "-m", "uvicorn", "main:app", "--host", host, "--port", String(aiPort),
+    ...(pairingFile ? [] : ["--reload"]),
     "--timeout-graceful-shutdown", "4",
   ], ai, { PYTHONDONTWRITEBYTECODE: "1", SYNAPSE_API_URL: apiUrl });
   start("Rust API", "cargo", ["run", "--locked", "-p", "synapse-api"], root, {
@@ -176,7 +178,7 @@ try {
   await waitForHealth(apiUrl, "synapse-ai-engine", "/ai/health");
 
   if (companionMode) {
-    companion = await startCompanion(apiUrl);
+    companion = await startCompanion(apiUrl, pairingFile);
     if (shutdown.signal.aborted) companion.close();
   } else {
     const nextArgs = process.argv.slice(2);

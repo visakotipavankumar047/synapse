@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 
 const host = "127.0.0.1";
@@ -6,8 +7,11 @@ const port = 8765;
 const site = "https://synapse-alpha-seven.vercel.app";
 const readable = /^(?:\/health|\/sync|\/analytics|\/usage|\/projects|\/decisions|\/sessions(?:\/[0-9a-f-]{36})?)$/i;
 
-export async function startCompanion(apiUrl) {
-  const code = randomBytes(24).toString("hex");
+export async function startCompanion(apiUrl, pairingFile) {
+  const code = pairingFile
+    ? (await readFile(pairingFile, "utf8")).trim()
+    : randomBytes(24).toString("hex");
+  if (!/^[a-f0-9]{48}$/.test(code)) throw new Error("The connector pairing file is invalid. Reinstall the connector.");
   const expected = Buffer.from(`Bearer ${code}`);
   const server = createServer(async (incoming, response) => {
     function reply(status, data) {
@@ -119,7 +123,11 @@ export async function startCompanion(apiUrl) {
     server.once("error", reject);
     server.listen(port, host, resolve);
   });
-  console.log(`[synapse] Open ${site}/integrations and enter this pairing code:`);
-  console.log(`[synapse] ${code}`);
+  if (pairingFile) {
+    console.log(`[synapse] Installed connector ready on ${host}:${port}`);
+  } else {
+    console.log(`[synapse] Open ${site}/integrations and enter this pairing code:`);
+    console.log(`[synapse] ${code}`);
+  }
   return server;
 }

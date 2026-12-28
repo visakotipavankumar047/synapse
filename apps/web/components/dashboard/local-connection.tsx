@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { disconnectConnector, pairConnector, pairingCode, usesLocalConnector } from "@/lib/companion";
 import { PanelTitle } from "./shared";
 
@@ -12,14 +12,29 @@ export function LocalConnection() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState(false);
+
+  useEffect(() => {
+    if (!usesLocalConnector()) return;
+    const match = /^#pair=([a-f0-9]{48})$/.exec(window.location.hash);
+    if (!match) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    void pairConnector(match[1], true)
+      .then(() => window.location.replace("/overview"))
+      .catch((failure: Error) => {
+        setCode(match[1]);
+        setRemember(true);
+        setError(failure.message);
+      });
+  }, []);
 
   async function connect(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await pairConnector(code.trim());
-      window.location.reload();
+      await pairConnector(code.trim(), remember);
+      window.location.replace("/overview");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not pair this computer.");
     } finally {
@@ -33,8 +48,8 @@ export function LocalConnection() {
     {connected ? <button type="button" className="dash-button" onClick={() => {
       disconnectConnector();
       window.location.reload();
-    }}>Disconnect this tab</button> : <form className="sample-import" onSubmit={connect}>
-      <p className="panel-copy">Run <code>npm run connect</code> in the Synapse repository on this computer. Enter the code it prints and allow loopback access when prompted.</p>
+    }}>Disconnect this browser</button> : <form className="sample-import" onSubmit={connect}>
+      <p className="panel-copy">On your Mac, open <strong>Install Synapse Connector.command</strong> from the Synapse folder. When Chrome asks, allow loopback access. If you already have a pairing code, you can enter it below.</p>
       <label><span>Pairing code</span><input type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} required /></label>
       <button className="dash-button primary" disabled={busy}>{busy ? "Connecting…" : "Connect this computer"}</button>
       {error && <p className="panel-copy" role="alert">{error}</p>}
