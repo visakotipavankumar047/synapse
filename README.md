@@ -495,6 +495,13 @@ Set the Workers Builds **Root directory** to the repository root, leave **Build 
 
 The Worker serves Next.js and proxies its `/api/*` requests to Rust. Run the Rust API and Python AI engine on a Docker host using `compose.yaml`, with persistent storage for Rust. Keep Python on the Docker network.
 
+To start just the backend on a Docker host, run this from the repository root with your deployment environment file. It can contain `OPENAI_API_KEY` for Python. The two shell variables ensure the containers use Docker service names even when the file contains local development URLs.
+
+```sh
+SYNAPSE_API_URL=http://api:8080 SYNAPSE_AI_URL=http://ai:8000 \
+  docker compose --env-file services/.env up -d --build --wait api ai
+```
+
 1. Protect the dashboard hostname with Cloudflare Access before connecting a backend that contains session data. If you use a protected custom hostname, disable the public `workers.dev` route in Wrangler after adding the custom hostname to the config.
 2. Give the Worker an HTTPS origin for Rust. For Cloudflare Tunnel, put the API origin behind a Cloudflare Access **Service Auth** policy. Set `SYNAPSE_API_URL` to the origin URL in the Worker's runtime settings and add `SYNAPSE_ACCESS_CLIENT_ID` and `SYNAPSE_ACCESS_CLIENT_SECRET` as Worker secrets for that policy. Keep `OPENAI_API_KEY` on the Python service.
 3. Open `/api/health` through the dashboard hostname. A connected stack reports `{"api":true,"ai":true}`.
