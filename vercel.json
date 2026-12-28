@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs",
+      "devCommand": "npm run dev:web",
+      "bindings": [
+        { "type": "service", "service": "api", "format": "url", "env": "SYNAPSE_API_URL" }
+      ]
+    },
+    "api": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "crates/api/Dockerfile",
+      "command": ["sh", "-c", "export SYNAPSE_API_BIND=0.0.0.0:${PORT:-80}; exec synapse-api"],
+      "bindings": [
+        { "type": "service", "service": "ai", "format": "url", "env": "SYNAPSE_AI_URL" }
+      ]
+    },
+    "ai": {
+      "root": "services/ai-engine",
+      "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "command": ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-80} --timeout-graceful-shutdown 10"]
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

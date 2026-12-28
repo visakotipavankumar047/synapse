@@ -23,14 +23,14 @@ impl AiEngine {
     pub fn new(base: &str) -> anyhow::Result<Self> {
         let base = Url::parse(base)?;
         anyhow::ensure!(
-            base.scheme() == "http"
+            matches!(base.scheme(), "http" | "https")
                 && base.host_str().is_some()
                 && base.username().is_empty()
                 && base.password().is_none()
                 && base.query().is_none()
                 && base.fragment().is_none()
                 && base.path() == "/",
-            "SYNAPSE_AI_URL must be an HTTP origin, such as http://127.0.0.1:8000"
+            "SYNAPSE_AI_URL must be an HTTP or HTTPS origin, such as http://127.0.0.1:8000"
         );
         Ok(Self {
             client: Client::builder()

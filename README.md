@@ -32,7 +32,7 @@ Synapse is a local-first dashboard that collects your coding-agent sessions (**C
 - [Architecture Q&A (Why This Stack?)](#architecture-qa-why-this-stack)
 - [Glossary (Non-Coder Friendly)](#glossary-non-coder-friendly)
 - [How to Run It](#how-to-run-it)
-- [Deploy on Cloudflare Workers](#deploy-on-cloudflare-workers)
+- [Deploy Synapse](#deploy-synapse)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -420,13 +420,13 @@ These are the real engineering trade-offs behind Synapse — why this split exis
 - **Zero setup** — `npm run dev` creates `data/synapse.db` automatically with WAL mode and foreign keys enabled. No Docker Postgres container, no connection pools, no credentials to leak.
 - **Fast enough by a wide margin** — SQLite easily handles tens of thousands of local sessions, JSON queries (`json_each`, `json_array_length`), and sub-millisecond reads on local disk.
 - **Atomic & portable** — Transactions (`TransactionBehavior::Immediate`) protect imports and `model_usage` snapshots from partial writes, and the entire database is one file you can back up or inspect directly.
-- **Clean upgrade path** — All SQL lives behind `crates/storage`. Moving to a hosted DB (Postgres, Cloudflare D1) for a multi-user team only swaps out that crate without touching ingestion, AI, or UI.
+- **Clean upgrade path** — All SQL lives behind `crates/storage`, which is where a migration to hosted storage would start.
 
 ### Q: Why not run a heavy local vector database on day 1?
 **A:** Running Qdrant, Milvus, or Chroma locally adds another daemon, memory overhead, and index-sync bugs before you actually have the data volume that needs approximate nearest-neighbor (ANN) indexing:
 - **Exact math beats premature infra** — For searching recent candidate sessions (up to 40–100 documents per query), exact cosine similarity + BM25-style keyword scoring blended with Reciprocal Rank Fusion (RRF) gives accurate hybrid results in milliseconds with zero extra infrastructure.
 - **Storage ownership stays simple** — The Python AI engine is stateless: `/index` chunks and embeds documents and returns vectors to the caller instead of secretly owning a second database that can drift out of sync with SQLite.
-- **Easy migration when scale demands it** — Once a workspace crosses tens of thousands of chunks, plug in `sqlite-vec`, `pgvector`, or Cloudflare Vectorize behind the same `/index` and `/search` contract.
+- **Easy migration when scale demands it** — Once a workspace crosses tens of thousands of chunks, plug in `sqlite-vec` or `pgvector` behind the same `/index` and `/search` contract.
 
 ### Q: Why OpenAI API instead of a local LLM?
 **A:** A Founding Engineer optimizes for shipping reliable product value fast without burning hardware budget or weeks on model ops:
@@ -489,22 +489,31 @@ OPENAI_API_KEY=your-key-here
 
 ---
 
-## Deploy on Cloudflare Workers
+## Deploy Synapse
 
-Set the Workers Builds **Root directory** to the repository root, leave **Build command** blank, and set **Deploy command** to `npx wrangler@4.177.0 deploy`. Wrangler runs the OpenNext build from `apps/web` and deploys the generated Worker and assets. Run the same deploy command locally from the repository root. Add `--dry-run` to check the bundle without uploading it. The Cloudflare build disables Cache Components and partial prefetching for Workers runtime compatibility.
+### One Vercel deployment
 
-The Worker serves Next.js and proxies its `/api/*` requests to Rust. Run the Rust API and Python AI engine on a Docker host using `compose.yaml`, with persistent storage for Rust. Keep Python on the Docker network.
+Import the GitHub repository into one Vercel project and keep its **Root Directory** at the repository root. [vercel.json](vercel.json) builds Next.js, the Rust Docker image, and the Python Docker image together. All public requests go to Next.js. The browser uses the same site's `/api/*` routes. Vercel service bindings supply `SYNAPSE_API_URL` to Next.js and `SYNAPSE_AI_URL` to Rust at runtime.
 
-To start just the backend on a Docker host, run this from the repository root with your deployment environment file. It can contain `OPENAI_API_KEY` for Python. The two shell variables ensure the containers use Docker service names even when the file contains local development URLs.
+For an assignment demo, set these variables in Vercel before deploying:
+
+| Variable | Value |
+| --- | --- |
+| `PORT` | `8080` |
+| `DATABASE_PATH` | `/tmp/synapse.db` |
+| `OPENAI_API_KEY` | Add your key as a sensitive variable to enable AI extraction and search |
+
+Vercel container storage is temporary and each Rust instance has its own SQLite file. Use the Vercel deployment with disposable demo data. For durable data on Vercel, the Rust storage layer needs an external database. Use Deployment Protection before importing private transcripts or enabling AI calls on a shared deployment. After deploying, check `/api/health` on the project's domain for `{"api":true,"ai":true}`.
+
+### One Docker Compose deployment with persistent storage
+
+Run this from the repository root on a Docker host. The `synapse-data` volume stores the SQLite database, and only the web service accepts host connections. Point an HTTPS reverse proxy at `127.0.0.1:3000` to serve the whole stack at one URL.
 
 ```sh
 SYNAPSE_API_URL=http://api:8080 SYNAPSE_AI_URL=http://ai:8000 \
-  docker compose --env-file services/.env up -d --build --wait api ai
+  docker compose --env-file services/.env up -d --build --wait
+curl -fsS http://127.0.0.1:3000/api/health
 ```
-
-1. Protect the dashboard hostname with Cloudflare Access before connecting a backend that contains session data. If you use a protected custom hostname, disable the public `workers.dev` route in Wrangler after adding the custom hostname to the config.
-2. Give the Worker an HTTPS origin for Rust. For Cloudflare Tunnel, put the API origin behind a Cloudflare Access **Service Auth** policy. Set `SYNAPSE_API_URL` to the origin URL in the Worker's runtime settings and add `SYNAPSE_ACCESS_CLIENT_ID` and `SYNAPSE_ACCESS_CLIENT_SECRET` as Worker secrets for that policy. Keep `OPENAI_API_KEY` on the Python service.
-3. Open `/api/health` through the dashboard hostname. A connected stack reports `{"api":true,"ai":true}`.
 
 ## Troubleshooting
 

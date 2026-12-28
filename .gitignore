@@ -2,6 +2,7 @@
 .env.*
 .dev.vars*
 .wrangler/
+/.vercel/
 !.env.example
 /target/
 **/.venv/

@@ -9,27 +9,25 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     return Response.json({ error: "not_found", message: "Unknown API endpoint." }, { status: 404 });
   }
 
-  const origin = apiOrigin();
-  if (!origin) {
+  const baseUrl = apiOrigin();
+  if (!baseUrl) {
     return Response.json(
       { error: "api_unconfigured", message: "Synapse API origin is not configured." },
       { status: 503, headers: { "cache-control": "no-store" } },
     );
   }
-  const { baseUrl, headers } = origin;
   const callsAi = request.method === "POST" &&
     (path[0] === "ai" || path[0] === "search" || (path[0] === "sessions" && path[2] === "extract"));
 
   const init: RequestInit = {
     method: request.method,
-    headers,
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(callsAi ? 55_000 : 15_000),
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
-    headers.set("content-type", request.headers.get("content-type") ?? "application/json");
+    init.headers = { "content-type": request.headers.get("content-type") ?? "application/json" };
     init.body = await request.text();
   }
 

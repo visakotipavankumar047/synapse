@@ -1,12 +1,11 @@
 import { connection } from "next/server";
 import { apiOrigin } from "@/lib/api-origin";
 
-async function isRunning(origin: ReturnType<typeof apiOrigin>, path: string, service: string) {
-  if (!origin) return false;
+async function isRunning(baseUrl: string | undefined, path: string, service: string) {
+  if (!baseUrl) return false;
 
   try {
-    const response = await fetch(new URL(path, origin.baseUrl), {
-      headers: origin.headers,
+    const response = await fetch(new URL(path, baseUrl), {
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(3000),
