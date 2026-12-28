@@ -96,6 +96,18 @@ services:
       retries: 5
       start_period: 10s
 
+  cloudflared:
+    <<: *defaults
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN before starting the tunnel}
+    networks: [edge]
+    depends_on:
+      web:
+        condition: service_healthy
+
 networks:
   backend:
     internal: true
