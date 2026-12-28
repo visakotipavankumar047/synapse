@@ -498,6 +498,12 @@ On the Mac with your agent files, install Node.js, Rust and Python, then double-
 
 To remove the login item and revoke the pairing without deleting SQLite, run `./Install\ Synapse\ Connector.command --uninstall` from the repository root. Open the installer again if you switch browsers or move the repository.
 
+### Windows automatic connection
+
+On Windows 10 or 11, install Node.js, Python, and Rust with the Windows C++ build tools. Double-click **Install Synapse Connector.cmd** in the Synapse folder. It adds a startup shortcut for the current Windows user and opens Synapse when the connector is ready. Use Chrome to select **Connect this computer → Approve** and allow loopback access. The connector starts automatically on the next Windows sign-in.
+
+From Command Prompt, run `"Install Synapse Connector.cmd" --uninstall` to remove the startup shortcut and stop the connector while keeping the SQLite database. Connector logs are in `%LOCALAPPDATA%\Synapse Connector\connector.log`.
+
 ### Linux or manual connection
 
 Run `npm run connect` from the repository on the computer with your agent files. Open **Integrations** on the Synapse Vercel site, choose **Connect this computer → Approve**, and allow loopback access. Keep the command running for this mode.

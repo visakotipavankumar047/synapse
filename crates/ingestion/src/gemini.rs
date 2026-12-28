@@ -10,13 +10,16 @@ use serde_json::Value;
 use synapse_core::models::{NewSession, Role, Source};
 use walkdir::WalkDir;
 
-use crate::{build_session, extract_content_text, project_from_path};
+use crate::{build_session, extract_content_text, project_from_path, user_home};
 
 const MAX_RECORDING_BYTES: u64 = 32 * 1024 * 1024;
 
 pub fn default_gemini_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("GEMINI_CLI_HOME").or_else(|| std::env::var_os("HOME"))?;
-    Some(PathBuf::from(home).join(".gemini/tmp"))
+    let home = std::env::var_os("GEMINI_CLI_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(user_home)?;
+    Some(home.join(".gemini/tmp"))
 }
 
 pub(crate) fn recordings(root: &Path) -> impl Iterator<Item = PathBuf> {

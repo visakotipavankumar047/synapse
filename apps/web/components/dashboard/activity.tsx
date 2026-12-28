@@ -22,6 +22,7 @@ import {
   type UsageReport,
 } from "@/lib/api";
 import { Empty, ImportLink, PageTitle, PanelTitle, ProviderLabel, SessionTable, ViewLink } from "./shared";
+import { LocalConnection } from "./local-connection";
 
 const colors = { codex: "#355ce8", gemini: "#9270d9", antigravity: "#128579" };
 
@@ -198,7 +199,8 @@ export function DashboardActivity({ analytics = false }: { analytics?: boolean }
       <label className="date-filter"><CalendarDays size={16} aria-hidden="true" /><span className="sr-only">Date range</span><select value={days} onChange={(event) => setDays(Number(event.target.value))}><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select></label>
       {!analytics && <ImportLink />}
     </PageTitle>
-    {error && <section className="dash-panel"><Empty title="Could not load workspace data">{error} {needsConnection
+    {!analytics && <LocalConnection showWhenConnected={false} needsConnection={needsConnection} />}
+    {error && (analytics || !needsConnection) && <section className="dash-panel"><Empty title="Could not load workspace data">{error} {needsConnection
       ? <a href={connectorApprovalUrl}>Connect this computer</a>
       : <Link href="/integrations">Open Integrations</Link>}</Empty></section>}
     {!error && loading && <section className="dash-panel"><Empty title="Loading workspace…">Fetching data from Synapse API.</Empty></section>}

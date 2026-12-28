@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const web = join(root, "apps", "web");
 const ai = join(root, "services", "ai-engine");
 const host = "127.0.0.1";
+const windows = process.platform === "win32";
 const children = new Set();
 const shutdown = new AbortController();
 let forceStop;
@@ -21,6 +22,12 @@ const pairingFile = companionMode ? process.argv[3] : undefined;
 function signalChildren(signal) {
   for (const child of children) {
     if (!child.pid) continue;
+    if (windows) {
+      if (child.exitCode === null && child.signalCode === null) {
+        spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      }
+      continue;
+    }
     try {
       // Next.js, Uvicorn reload, and package installers can launch children of their own.
       process.kill(-child.pid, signal);
@@ -49,7 +56,8 @@ function launch(command, args, cwd, env = {}) {
     cwd,
     env: { ...process.env, ...env },
     stdio: "inherit",
-    detached: true,
+    detached: !windows,
+    windowsHide: true,
   });
   children.add(child);
   const finished = new Promise((resolve) => {
@@ -94,15 +102,20 @@ async function prepareDependencies() {
   const next = join(web, "node_modules", "next", "dist", "bin", "next");
   if (!companionMode && !(await exists(next))) {
     console.log("[synapse] Installing frontend dependencies");
-    await setup("npm ci", "npm", ["ci"], web);
+    if (windows) {
+      await setup("npm ci", process.env.ComSpec || "cmd.exe", ["/d", "/c", "npm ci"], web);
+    } else {
+      await setup("npm ci", "npm", ["ci"], web);
+    }
   }
 
-  const python = join(ai, ".venv", "bin", "python");
+  const python = join(ai, ".venv", windows ? "Scripts" : "bin", windows ? "python.exe" : "python");
   const stamp = join(ai, ".venv", ".synapse-requirements");
   const createdVenv = !(await exists(python));
   if (createdVenv) {
     console.log("[synapse] Creating the Python virtual environment");
-    await setup("python3 -m venv", "python3", ["-m", "venv", ".venv"], ai);
+    const interpreter = process.env.SYNAPSE_PYTHON || (windows ? "python" : "python3");
+    await setup("Create Python virtual environment", interpreter, ["-m", "venv", ".venv"], ai);
   }
   const requirements = await readFile(join(ai, "requirements.txt"), "utf8");
   const installed = !createdVenv && (await exists(stamp)) ? await readFile(stamp, "utf8") : null;
@@ -162,7 +175,7 @@ try {
 
   start("AI engine", python, [
     "-m", "uvicorn", "main:app", "--host", host, "--port", String(aiPort),
-    ...(pairingFile ? [] : ["--reload"]),
+    ...(pairingFile || windows ? [] : ["--reload"]),
     "--timeout-graceful-shutdown", "4",
   ], ai, { PYTHONDONTWRITEBYTECODE: "1", SYNAPSE_API_URL: apiUrl });
   start("Rust API", "cargo", ["run", "--locked", "-p", "synapse-api"], root, {
@@ -200,6 +213,7 @@ try {
   while (Date.now() < cleanupDeadline) {
     const running = [...children].some((child) => {
       if (!child.pid) return false;
+      if (windows) return child.exitCode === null && child.signalCode === null;
       try {
         process.kill(-child.pid, 0);
         return true;

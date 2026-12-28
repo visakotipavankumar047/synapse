@@ -36,18 +36,23 @@ pub struct DiscoveryResult {
     pub skipped: usize,
 }
 
+fn user_home() -> Option<PathBuf> {
+    let primary = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(primary).filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
 pub fn default_codex_dir() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("CODEX_HOME").filter(|home| !home.is_empty()) {
         return Some(PathBuf::from(home).join("sessions"));
     }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex/sessions"))
+    user_home().map(|home| home.join(".codex/sessions"))
 }
 
 pub fn default_antigravity_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("SYNAPSE_ANTIGRAVITY_DIR").filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".gemini/antigravity/brain"))
+    user_home().map(|home| home.join(".gemini/antigravity/brain"))
 }
 
 pub fn discover(
@@ -330,6 +335,7 @@ fn project_from_path(cwd: &str) -> Option<String> {
 }
 
 fn infer_project_from_text(text: &str) -> Option<String> {
+    let text = text.replace('\\', "/");
     for marker in ["/Projects/", "/projects/"] {
         if let Some(idx) = text.find(marker) {
             let rest = &text[idx + marker.len()..];
